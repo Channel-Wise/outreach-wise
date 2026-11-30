@@ -222,7 +222,11 @@ def file_rows(filename: str, data: bytes) -> list[list[str]]:
         # bytes are the Turkish letters that differ between the two encodings.
         turkish_bytes = {0xD0, 0xDD, 0xDE, 0xF0, 0xFD, 0xFE}
         encoding = "cp1254" if any(byte in turkish_bytes for byte in data) else "latin-1"
-        text = data.decode(encoding)
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            # cp1254 leaves a few bytes undefined; Latin-1 decodes every byte.
+            text = data.decode("latin-1")
     name = filename.lower()
     if name.endswith(".json") or text.lstrip().startswith(("[", "{")):
         try:
@@ -252,4 +256,3 @@ def _cell(value) -> str:
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
-
