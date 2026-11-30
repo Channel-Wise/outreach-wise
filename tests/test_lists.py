@@ -103,6 +103,19 @@ def test_csv_and_json_files(conn):
         lists.file_rows("bad.json", b'{"email": 1')
 
 
+def test_turkish_excel_csv_decodes_as_cp1254():
+    # Turkish Excel exports Windows-1254; Latin-1 would turn Ayşe into Ayþe.
+    data = "E-mail;Ad\nA@Leads.io;Ayşe Ğörkem Şahin\n".encode("cp1254")
+    rows = lists.file_rows("leads.csv", data)
+    assert rows[1] == ["A@Leads.io", "Ayşe Ğörkem Şahin"]
+
+
+def test_csv_with_undefined_cp1254_byte_falls_back_to_latin1():
+    # cp1254 leaves a few bytes undefined; that must not raise past the upload view.
+    rows = lists.file_rows("leads.csv", b"E-mail;Ad\nA@Leads.io;Ali\x9d\xfe\n")
+    assert rows[1][0] == "A@Leads.io"
+
+
 # --- campaigns ------------------------------------------------------------------------------
 
 
