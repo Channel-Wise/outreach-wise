@@ -1,0 +1,83 @@
+{#- Data tables: the column picker and server-sorted headers. State comes from tables.py
+  (picker(), sort_state()); behavior from tables.js, which every page loads.
+
+  {% from "_tables.html" import column_picker, column_picker_form with context %}
+  {{ column_picker("leads", cols, scope_label="All lead tables") }}   in the table's toolbar
+  {{ column_picker_form("leads") }}                                     anywhere outside other forms
+
+  The picker's controls belong to a separate <form> through the `form` attribute, so the picker
+  can sit inside another form (the campaign's enroll and remove forms) without nesting forms.
+  Without JavaScript it is a <details> menu whose Save button posts that form.
+
+  Headers: plain <th>s need nothing; tables.js makes them sort in the page. For a paginated
+  table, {{ th("zeta", "Zeta", sort) }} with `sort` from tables.sort_state() renders a link that
+  re-sorts on the server. pick=false leaves out data-col, for a column the picker can't hide. -#}
+{% from "_macros.html" import icon, csrf with context %}
+
+{% macro column_picker(id, cols, scope_label="Shared by every lead table", small=false) %}
+{%- set f = "cp-" ~ id -%}
+{%- set shown_fields = cols.fields | select("in", cols.shown) | list -%}
+<style data-cp-style="{{ id }}">{{ cols.css }}</style>
+<details class="colpick" data-colpick data-form="{{ f }}" data-table="{{ cols.table }}" data-scope="{{ cols.scope }}">
+  <summary class="btn{{ ' sm' if small }}" aria-label="Choose columns">{{ icon("columns") }}Columns<span class="count" data-cp="count">{{ shown_fields | length }}/{{ cols.fields | length }}</span></summary>
+  <div class="popover" role="group" aria-label="Columns">
+    <div class="popover-head">
+      <strong>Columns</strong>
+      <span class="muted small">{{ scope_label }}</span>
+    </div>
+    {% if cols.fields | length > 7 %}
+    <input type="search" class="popover-filter" placeholder="Find a field" aria-label="Find a field" data-cp="filter" form="{{ f }}">
+    {% endif %}
+    {% if cols.fields %}
+    <div class="popover-section">
+      <div class="popover-label"><span>Lead fields</span>
+        <span class="popover-links"><button type="button" class="link" data-cp="all">Show all</button><button type="button" class="link" data-cp="none">Hide all</button></span>
+      </div>
+      <div class="popover-list">
+      {% for c in cols.fields %}
+        <label class="col-option" data-name="{{ c }}"><input type="checkbox" name="col" value="{{ c }}" form="{{ f }}" {{ 'checked' if c in cols.shown }} {{ 'data-default' if c in cols.defaults }}><span>{{ c.replace('_', ' ') }}</span><code>{{ '{{' ~ c ~ '}}' }}</code></label>
+      {% endfor %}
+        <p class="muted small popover-empty" data-cp="nomatch" hidden>No field matches.</p>
+      </div>
+    </div>
+    {% endif %}
+    {% if cols.builtins %}
+    <div class="popover-section">
+      <div class="popover-label"><span>Details</span></div>
+      {% for key, label in cols.builtins.items() %}
+        <label class="col-option"><input type="checkbox" name="col" value="{{ key }}" form="{{ f }}" {{ 'checked' if key in cols.shown }} data-default><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% for c in cols.fields + (cols.builtins | list) %}<input type="hidden" name="offered" value="{{ c }}" form="{{ f }}">{% endfor %}
+    <div class="popover-foot">
+      <button class="btn sm ghost" name="action" value="reset" form="{{ f }}" data-cp="reset">Reset</button>
+      <span class="muted small" data-cp="status" aria-live="polite"></span>
+      <button class="btn sm primary" name="action" value="save" form="{{ f }}" data-cp="save">Save</button>
+    </div>
+  </div>
+</details>
+{%- endmacro %}
+
+{% macro column_picker_form(id, scope="leads") -%}
+<form id="cp-{{ id }}" method="post" action="{{ url_for('lead_columns') }}" hidden>{{ csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="scope" value="{{ scope }}"></form>
+{%- endmacro %}
+
+{% macro sort_icon() -%}
+<svg class="sort-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/></svg>
+{%- endmacro %}
+
+{% macro th(col, label, sort=none, pick=true, cls="", style="") -%}
+{%- set active = sort and sort.col == col -%}
+<th {% if pick %}data-col="{{ col }}"{% endif %} {% if cls %}class="{{ cls }}"{% endif %} {% if style %}style="{{ style }}"{% endif %} {% if active %}aria-sort="{{ 'descending' if sort.desc else 'ascending' }}"{% endif %}>
+{%- if sort -%}
+  {%- set args = request.args.to_dict() -%}
+  {%- set _ = args.pop("page", none) -%}
+  {%- set desc = (not sort.desc) if active else (col in sort.desc_first) -%}
+  {%- set _ = args.update(sort=col, dir="desc" if desc else "asc") -%}
+  <a class="th-sort" href="{{ url_for(request.endpoint, **args) }}" data-sort-link>{{ label }}{{ sort_icon() }}</a>
+{%- else -%}
+  <button type="button" class="th-sort" data-sort-col="{{ col }}">{{ label }}{{ sort_icon() }}</button>
+{%- endif -%}
+</th>
+{%- endmacro %}

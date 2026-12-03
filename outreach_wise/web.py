@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 
-from . import campaigns, db, inbox, library, lists, sender, sheets
+from . import campaigns, db, inbox, library, lists, sender, sheets, tables
 from .config import Config
 from .google import SCOPES, Google, GoogleError
 from .security import encrypt, password_matches, read_unsubscribe_token
 
 PUBLIC_ENDPOINTS = {"login", "unsubscribe", "healthz", "static"}
 PAGE_SIZE = 50
+THEMES = ("dark", "light", "system")
 LEAD_STATUSES = ("new", "contacted", "replied", "bounced", "unsubscribed")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -79,6 +80,9 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
         context = {"csrf_token": session["csrf"], "cfg": cfg, "weekdays": WEEKDAYS}
+        # Every page, signed in or not, is drawn in the chosen theme (Settings → Appearance).
+        theme = db.get_settings(conn()).get("theme", "dark")
+        context["theme"] = theme if theme in THEMES else "dark"
         if session.get("auth"):
             c = conn()
             context["settings"] = db.get_settings(c)
@@ -273,16 +277,45 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         page = max(int(request.args.get("page", 1) or 1), 1)
         total = c.execute(f"SELECT COUNT(*) FROM messages m {clause}", params).fetchone()[0]
+        fields_available = tables.leads_fields(
+            c, f"WHERE id IN (SELECT m.lead_id FROM messages m {clause})", params
+        )
+        sort = tables.sort_state(
+            request.args, ["to", *EMAIL_BUILTIN_COLUMNS, *fields_available], ("@when", True), ["@when"]
+        )
+        d = "DESC" if sort["desc"] else "ASC"
+        order_params: list = []
+        if sort["col"] == "@when":
+            order = f"COALESCE(m.sent_at, m.created_at) {d}"
+        elif sort["col"] == "to":
+            order = f"m.to_email COLLATE NOCASE {d}"
+        elif sort["col"] == "@campaign":
+            order = f"ca.name COLLATE NOCASE {d}"
+        elif sort["col"] == "@step":
+            order = f"s.position {d}, v.label {d}"
+        elif sort["col"] == "@email":
+            order = f"m.subject COLLATE NOCASE {d}"
+        elif sort["col"] == "@status":
+            # Same order as the badges read: bounced, replied, then the send status.
+            order = (
+                "CASE WHEN m.bounced_at IS NOT NULL THEN 'bounced' WHEN m.replied_at IS NOT NULL THEN 'replied'"
+                f" ELSE m.status END {d}"
+            )
+        else:
+            order, order_params = tables.order_by(
+                "json_extract(l.fields, ?)", sort["desc"], [tables.field_path(sort["col"])]
+            )
         rows = c.execute(
-            "SELECT m.*, s.position, v.label, ca.name AS campaign_name, a.email AS account_email,"
+            "SELECT m.*, s.position, v.label, ca.name AS campaign_name, a.email AS account_email, l.fields,"
             " (SELECT i.snippet FROM inbound i WHERE i.enrollment_id = m.enrollment_id AND i.kind = 'reply'"
             "  ORDER BY i.received_at DESC LIMIT 1) AS reply_snippet,"
             " (SELECT i.snippet FROM inbound i WHERE i.enrollment_id = m.enrollment_id AND i.kind = 'bounce'"
             "  ORDER BY i.received_at DESC LIMIT 1) AS bounce_snippet"
             " FROM messages m JOIN steps s ON s.id = m.step_id JOIN variants v ON v.id = m.variant_id"
             " JOIN campaigns ca ON ca.id = m.campaign_id LEFT JOIN accounts a ON a.id = m.account_id"
-            f" {clause} ORDER BY COALESCE(m.sent_at, m.created_at) DESC, m.id DESC LIMIT ? OFFSET ?",
-            [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+            " LEFT JOIN leads l ON l.id = m.lead_id"
+            f" {clause} ORDER BY {order}, m.id DESC LIMIT ? OFFSET ?",
+            [*params, *order_params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
         ).fetchall()
         return render_template(
             "emails.html",
@@ -291,6 +324,10 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             rows=rows,
             total=total,
             filters=filters,
+            sort=sort,
+            cols=tables.picker(
+                c, "#emails-table", fields_available, EMAIL_BUILTIN_COLUMNS, scope="emails", default_count=0
+            ),
             page=page,
             pages=max(1, -(-total // PAGE_SIZE)),
             campaign_list=campaign_list,
@@ -326,15 +363,24 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             params.append(status)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         total = c.execute(f"SELECT COUNT(*) FROM leads {clause}", params).fetchone()[0]
+        fields_available = tables.leads_fields(c, clause, params)
+        sort = tables.sort_state(
+            request.args, ["email", "@status", "@added", *fields_available], ("@added", True), ["@added"]
+        )
+        if sort["col"] == "@added":
+            order, order_params = ("id DESC" if sort["desc"] else "id ASC"), []
+        elif sort["col"] == "email":
+            order, order_params = f"email COLLATE NOCASE {'DESC' if sort['desc'] else 'ASC'}", []
+        elif sort["col"] == "@status":
+            order, order_params = tables.order_by("status", sort["desc"])
+        else:
+            order, order_params = tables.order_by(
+                "json_extract(fields, ?)", sort["desc"], [tables.field_path(sort["col"])]
+            )
         rows = c.execute(
-            f"SELECT * FROM leads {clause} ORDER BY id DESC LIMIT ? OFFSET ?",
-            [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+            f"SELECT * FROM leads {clause} ORDER BY {order}, id DESC LIMIT ? OFFSET ?",
+            [*params, *order_params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
         ).fetchall()
-        columns: list[str] = []
-        for row in rows:
-            for key in json.loads(row["fields"]):
-                if key not in columns and "email" not in key and len(columns) < 4:
-                    columns.append(key)
         member_sql = (
             " WHERE id IN (SELECT lead_id FROM lead_list_members WHERE list_id = ?)" if list_id else ""
         )
@@ -353,7 +399,13 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             memberships=lists.lists_of(c, {r["id"] for r in rows}),
             has_sheet=any(r["sheet_url"] for r in all_lists),
             rows=rows,
-            columns=columns,
+            sort=sort,
+            cols=tables.picker(
+                c,
+                "#leads-table",
+                fields_available,
+                {k: v for k, v in LEAD_BUILTIN_COLUMNS.items() if k != "@lists" or len(all_lists) > 1},
+            ),
             total=total,
             page=page,
             pages=max(1, -(-total // PAGE_SIZE)),
@@ -405,6 +457,23 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         c.commit()
         flash(f"{row['email']} will never be emailed.", "success")
         return redirect(url_for("lead", lead_id=lead_id))
+
+    @app.post("/leads/columns")
+    def lead_columns():
+        """Save which columns a table shows. Every lead table shares one choice ("leads" scope)."""
+        c = conn()
+        scope = request.form.get("scope", "leads")
+        if scope not in tables.SCOPES:
+            abort(400)
+        if request.form.get("action") == "reset":
+            tables.reset(c, scope)
+        else:
+            offered = [col[:200] for col in request.form.getlist("offered")][:1000]
+            tables.save_choices(c, offered, request.form.getlist("col"), scope)
+        c.commit()
+        if request.headers.get("X-Requested-With") == "fetch":
+            return {"ok": True}
+        return back(url_for("leads"))
 
     @app.post("/leads/delete")
     def delete_leads():
@@ -473,6 +542,15 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         start_local = (
             db.parse(row["start_at"]).astimezone(tz()).strftime("%Y-%m-%dT%H:%M") if row["start_at"] else ""
         )
+        picker = _lead_picker(c, campaign_id, row["list_id"])
+        enrolled = c.execute(
+            "SELECT e.status, e.next_step, e.next_send_at, e.stop_reason, l.id, l.email, l.fields"
+            " FROM enrollments e JOIN leads l ON l.id = e.lead_id WHERE e.campaign_id = ?"
+            " ORDER BY e.id DESC LIMIT 500",
+            (campaign_id,),
+        ).fetchall()
+        with_ai = db.get_settings(c)["ai_enabled"] and row["playbook_id"]
+        enrolled_builtins = {k: v for k, v in ENROLLED_BUILTIN_COLUMNS.items() if k != "@ai" or with_ai}
         return render_template(
             "campaign.html",
             campaign=row,
@@ -487,14 +565,11 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             report=_campaign_report(c, row, tz()),
             templates=library.all_templates(c),
             template_categories=library.CATEGORIES,
-            picker=_lead_picker(c, campaign_id, row["list_id"]),
+            picker=picker,
+            picker_cols=tables.picker(c, "#picker-table", picker["columns"], PICKER_BUILTIN_COLUMNS),
             all_lists=lists.all_lists(c),
-            enrolled=c.execute(
-                "SELECT e.status, e.next_step, e.next_send_at, e.stop_reason, l.id, l.email, l.fields"
-                " FROM enrollments e JOIN leads l ON l.id = e.lead_id WHERE e.campaign_id = ?"
-                " ORDER BY e.id DESC LIMIT 500",
-                (campaign_id,),
-            ).fetchall(),
+            enrolled=enrolled,
+            enrolled_cols=tables.picker(c, "#enrolled-table", tables.fields_of(enrolled), enrolled_builtins),
             stop_reasons=c.execute(
                 "SELECT stop_reason, COUNT(*) AS n FROM enrollments WHERE campaign_id = ? AND status = 'stopped'"
                 " GROUP BY stop_reason ORDER BY n DESC LIMIT 6",
@@ -829,14 +904,20 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             params.append(level)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         total = c.execute(f"SELECT COUNT(*) FROM events {clause}", params).fetchone()[0]
+        sort = tables.sort_state(request.args, ["@when", "@type", "@what"], ("@when", True), ["@when"])
+        d = "DESC" if sort["desc"] else "ASC"
+        order = {"@when": f"id {d}", "@type": f"kind {d}, level {d}", "@what": f"message COLLATE NOCASE {d}"}[
+            sort["col"]
+        ]
         rows = c.execute(
-            f"SELECT * FROM events {clause} ORDER BY id DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM events {clause} ORDER BY {order}, id DESC LIMIT ? OFFSET ?",
             [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE],
         ).fetchall()
         kinds = [r[0] for r in c.execute("SELECT DISTINCT kind FROM events ORDER BY kind")]
         return render_template(
             "activity.html",
             rows=rows,
+            sort=sort,
             kinds=kinds,
             kind=kind,
             level=level,
@@ -931,6 +1012,10 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
                     "min_gap_seconds": _bounded(form, "min_gap_seconds", 10, 3600),
                     "inbox_poll_minutes": _bounded(form, "inbox_poll_minutes", 1, 60),
                 }
+            elif section == "appearance":
+                if form.get("theme") not in THEMES:
+                    raise ValueError("Pick dark, light or match system.")
+                updates = {"theme": form["theme"]}
             elif section == "email":
                 updates = {
                     "from_name": " ".join(form.get("from_name", "").split())[:100],
@@ -944,6 +1029,8 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         db.save_settings(c, updates)
         db.log_event(c, "settings", f"Updated {section} settings")
         c.commit()
+        if request.headers.get("X-Requested-With") == "fetch":  # the theme switch saves in place
+            return {"ok": True}
         flash("Settings saved.", "success")
         return redirect(url_for("settings_page") + f"#{section}")
 
@@ -1074,6 +1161,25 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
     return app
 
 
+# Built-in (non-field) columns of each lead table; see columns.py. "@" keeps them apart from
+# field names.
+LEAD_BUILTIN_COLUMNS = {"@lists": "Lists", "@status": "Status", "@added": "Added"}
+ENROLLED_BUILTIN_COLUMNS = {
+    "@status": "Status",
+    "@ai": "AI fields",
+    "@next_step": "Next step",
+    "@next_send": "Next send",
+}
+PICKER_BUILTIN_COLUMNS = {"@status": "Status"}
+EMAIL_BUILTIN_COLUMNS = {
+    "@when": "When",
+    "@campaign": "Campaign",
+    "@step": "Step",
+    "@email": "Email",
+    "@status": "Status",
+}
+
+
 def _optional_id(value: str | None) -> int | None:
     return int(value) if value and value.isdigit() else None
 
@@ -1154,7 +1260,7 @@ def _lead_picker(conn, campaign_id: int, list_id: int | None = None) -> dict:
     for row in rows:
         fields = json.loads(row["fields"])
         for key in fields:
-            if key not in columns and "email" not in key:
+            if key not in columns:
                 columns.append(key)
         leads.append(
             {

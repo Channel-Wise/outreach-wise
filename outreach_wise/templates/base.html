@@ -1,9 +1,10 @@
-{% from "_macros.html" import icon, logo, csrf with context %}<!doctype html>
-<html lang="en">
+{% from "_macros.html" import icon, logo, csrf, theme_attrs, theme_head with context %}<!doctype html>
+<html lang="en" {{ theme_attrs() }}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  {{ theme_head() }}
   <title>{% block title %}{% endblock %} · Outreach Wise</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="any">
@@ -55,5 +56,8 @@
 </div>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 {% block scripts %}{% endblock %}
+{# Every table in the app: sorting, row details, column picker, motion. After page scripts, so
+   tables they draw are enhanced too. #}
+<script src="{{ url_for('static', filename='tables.js') }}"></script>
 </body>
 </html>

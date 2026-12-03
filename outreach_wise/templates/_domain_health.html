@@ -7,7 +7,7 @@
       <button class="btn">{{ icon("sync") }}Check now</button></form>
   </div>
   {% if report and report.domains %}
-    <div class="table-wrap"><table class="table">
+    <div class="table-wrap"><table class="table" data-sort="off" data-row-title="Check">
       <thead><tr><th>Domain</th><th>Check</th><th>Result</th><th>Details</th></tr></thead>
       <tbody>
       {% for domain, results in report.domains.items() %}

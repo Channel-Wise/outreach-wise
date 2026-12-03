@@ -30,7 +30,7 @@
         <tbody>
         {% for m in messages %}
           <tr>
-            <td class="nowrap muted">{{ (m.sent_at or m.created_at) | local }}</td>
+            <td class="nowrap muted" data-sort="{{ m.sent_at or m.created_at }}">{{ (m.sent_at or m.created_at) | local }}</td>
             <td>{{ m.position }}{{ m.label }}</td>
             <td><details><summary>{{ m.subject }}</summary><pre class="mail-body" style="padding:8px 0">{{ m.body }}</pre></details>
               {% if m.error %}<div class="small" style="color:var(--bad)">{{ m.error }}</div>{% endif %}</td>

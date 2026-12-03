@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import badge, pager with context %}
+{% from "_tables.html" import th with context %}
 {% block title %}Activity{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -17,8 +18,8 @@
 </div>
 <div class="card flush">
   {% if rows %}
-  <div class="table-wrap"><table class="table">
-    <thead><tr><th style="width:130px">When</th><th style="width:120px">Type</th><th>What happened</th><th style="width:120px"></th></tr></thead>
+  <div class="table-wrap"><table class="table" data-enter data-row-title="Event">
+    <thead><tr>{{ th("@when", "When", sort, pick=false, style="width:130px") }}{{ th("@type", "Type", sort, pick=false, style="width:120px") }}{{ th("@what", "What happened", sort, pick=false) }}<th style="width:120px" data-nosort></th></tr></thead>
     <tbody>
     {% for e in rows %}
       <tr>

@@ -1,5 +1,7 @@
+import re
+
 import pytest
-from conftest import make_campaign
+from conftest import add_leads, make_campaign
 
 from outreach_wise import campaigns, db, sender
 from outreach_wise.security import unsubscribe_token
@@ -68,6 +70,136 @@ def test_preview_points_out_renamed_columns(client, conn):
     page = client.get("/campaigns/1/preview").get_data(as_text=True)
     assert "Merhaba Eren&#39;in Mutfağı" in page
     assert "<code>{{kanal_ad}}</code> is now <code>{{kanal_adi}}</code>" in page
+
+
+def hidden_columns(page: str, picker: str) -> list[str]:
+    """Column names a picker's generated stylesheet hides."""
+    css = page.split(f'<style data-cp-style="{picker}">')[1].split("</style>")[0]
+    unescape = lambda name: re.sub(r"\\([0-9a-f]+) ", lambda m: chr(int(m[1], 16)), name)  # noqa: E731
+    return [unescape(rule.split('"')[1]) for rule in css.split("}") if rule]
+
+
+def test_leads_table_column_picker(client, conn):
+    make_campaign(conn, leads=2)
+    fields = (
+        '{"first_name": "Ada", "a": "1", "b": "2", "c": "3", "work_email": "x@acme.test", "zeta": "last"}'
+    )
+    conn.execute("UPDATE leads SET fields = ?", (fields,))
+    conn.commit()
+    token = login(client)
+
+    # By default: the first four fields (extra email columns skipped). Every field is still on
+    # the page, so it can be shown without a reload, and the picker lists them all.
+    page = client.get("/leads").get_data(as_text=True)
+    assert hidden_columns(page, "leads") == ["work_email", "zeta"]
+    assert '<th data-col="zeta"' in page and 'value="zeta"' in page and "<code>{{zeta}}</code>" in page
+    assert ">4/6<" in page
+
+    response = client.post(
+        "/leads/columns",
+        data={
+            "csrf": token,
+            "offered": ["first_name", "a", "b", "c", "work_email", "zeta", "@status", "@added"],
+            "col": ["zeta", "work_email", "@status"],
+        },
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert response.get_json() == {"ok": True}
+    page = client.get("/leads").get_data(as_text=True)
+    assert hidden_columns(page, "leads") == ["first_name", "a", "b", "c", "@added"]
+
+    # Reset goes back to the defaults.
+    response = client.post("/leads/columns", data={"csrf": token, "action": "reset", "next": "/leads"})
+    assert response.status_code == 302
+    assert hidden_columns(client.get("/leads").get_data(as_text=True), "leads") == ["work_email", "zeta"]
+
+
+def test_column_choice_is_shared_by_every_lead_table(client, conn):
+    campaign_id = make_campaign(conn, leads=2)
+    add_leads(conn, 1, domain="other.test")  # not enrolled, so listed in the "Add leads" picker
+    conn.execute(
+        """UPDATE leads SET fields = '{"first_name": "Ada", "a": "1", "b": "2", "c": "3", "zeta": "z"}'"""
+    )
+    conn.commit()
+    token = login(client)
+    page = client.get(f"/campaigns/{campaign_id}").get_data(as_text=True)
+    assert "zeta" in hidden_columns(page, "enrolled")
+    assert '<td class="truncate" style="max-width:220px" data-col="zeta" title="z">z</td>' in page
+
+    # Show "zeta" and hide "Next send" from the campaign's table...
+    client.post(
+        "/leads/columns",
+        data={
+            "csrf": token,
+            "offered": ["first_name", "zeta", "@status", "@next_send"],
+            "col": ["zeta", "@status"],
+        },
+    )
+    page = client.get(f"/campaigns/{campaign_id}").get_data(as_text=True)
+    assert hidden_columns(page, "enrolled") == ["first_name", "@next_send"]
+    assert hidden_columns(page, "picker") == ["first_name"]
+    # ...and the Leads page follows; a column it never offered keeps its own default.
+    assert hidden_columns(client.get("/leads").get_data(as_text=True), "leads") == ["first_name"]
+
+
+def test_leads_sort_by_any_column(client, conn):
+    make_campaign(conn, leads=4)
+    subs = {1: "3810", 2: "1,200", 3: "", 4: "950"}
+    for lead_id, value in subs.items():
+        conn.execute(
+            "UPDATE leads SET fields = json_set(fields, '$.subscribers', ?) WHERE id = ?", (value, lead_id)
+        )
+    conn.commit()
+    login(client)
+
+    def order(query):
+        page = client.get(f"/leads?{query}").get_data(as_text=True)
+        return [int(chunk.split('"')[0]) for chunk in page.split('name="lead_id" value="')[1:]]
+
+    # Numbers sort by value (not as text), blanks go last in both directions.
+    assert order("sort=subscribers&dir=asc") == [4, 2, 1, 3]
+    assert order("sort=subscribers&dir=desc") == [1, 2, 4, 3]
+    assert order("sort=email&dir=asc") == [1, 2, 3, 4]
+    assert order("") == [4, 3, 2, 1]  # newest first by default
+    assert order("sort=nope") == [4, 3, 2, 1]  # unknown columns are ignored
+    page = client.get("/leads?sort=subscribers&dir=asc").get_data(as_text=True)
+    assert 'aria-sort="ascending"' in page and "sort=subscribers&amp;dir=desc" in page  # next click flips
+
+
+def test_emails_log_columns_and_sort(client, conn, cfg, google, account):
+    make_campaign(conn, leads=2)
+    sender.run_send_cycle(conn, cfg, google)
+    conn.execute("UPDATE leads SET fields = json_set(fields, '$.tier', CASE id WHEN 1 THEN 'b' ELSE 'a' END)")
+    conn.commit()
+    token = login(client)
+    page = client.get("/emails?mode=all").get_data(as_text=True)
+    # Lead fields are offered but hidden by default here, and the choice is its own (not the
+    # lead tables'): showing "tier" in the log leaves the Leads page alone.
+    assert "tier" in hidden_columns(page, "emails") and 'name="scope" value="emails"' in page
+    client.post(
+        "/leads/columns",
+        data={"csrf": token, "scope": "emails", "offered": ["tier", "first_name"], "col": ["tier"]},
+    )
+    page = client.get("/emails?mode=all&sort=tier&dir=asc").get_data(as_text=True)
+    assert "tier" not in hidden_columns(page, "emails")
+    assert page.index("lead2@leads.io") < page.index("lead1@leads.io")  # a before b
+    assert db.get_kv(conn, "leads_columns") is None and db.get_kv(conn, "emails_columns")["shown"] == ["tier"]
+    assert client.post("/leads/columns", data={"csrf": token, "scope": "nope"}).status_code == 400
+
+
+def test_activity_sorts_on_the_server_and_tables_load_everywhere(client, conn):
+    for kind, message in [("sync", "b synced"), ("send", "a sent"), ("reply", "c replied")]:
+        db.log_event(conn, kind, message)
+    conn.commit()
+    login(client)
+    page = client.get("/activity?sort=@what&dir=asc").get_data(as_text=True)
+    assert page.index("a sent") < page.index("b synced") < page.index("c replied")
+    assert 'aria-sort="ascending"' in page
+    page = client.get("/activity").get_data(as_text=True)  # newest first by default
+    assert page.index("c replied") < page.index("a sent") < page.index("b synced")
+    # Every page loads the one tables module (sorting and row details for any table).
+    for path in ["/activity", "/campaigns", "/emails?view=queue", "/suppressions", "/"]:
+        assert "/static/tables.js" in client.get(path).get_data(as_text=True), path
 
 
 def test_campaign_editing_flow(client, conn):
@@ -189,3 +321,24 @@ def test_emails_page_lists_sent_emails(client, conn, cfg, google, account):
     page = client.get("/emails?status=bounced").data.decode()
     assert message["to_email"] in page and "Address not found" in page and ">bounced<" in page
     assert message["to_email"] not in client.get("/emails?status=sent").data.decode()  # delivered only
+
+
+def test_theme_setting_applies_to_every_page(client, conn):
+    # Dark (Channel Wise's default) until changed; the sign-in page follows the setting too.
+    assert 'data-theme="dark" data-mode="dark"' in client.get("/login").get_data(as_text=True)
+    token = login(client)
+    response = client.post(
+        "/settings",
+        data={"csrf": token, "section": "appearance", "theme": "light"},
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert response.get_json() == {"ok": True}
+    assert db.get_settings(conn)["theme"] == "light"
+    page = client.get("/settings").get_data(as_text=True)
+    assert 'data-theme="light" data-mode="light"' in page and 'value="light" checked' in page
+    # "Match system" is resolved in the browser, so the page starts dark and a script decides.
+    client.post("/settings", data={"csrf": token, "section": "appearance", "theme": "system"})
+    page = client.get("/").get_data(as_text=True)
+    assert 'data-theme="system" data-mode="dark"' in page and "prefers-color-scheme: light" in page
+    client.post("/settings", data={"csrf": token, "section": "appearance", "theme": "neon"})
+    assert db.get_settings(conn)["theme"] == "system"  # unknown values are refused
