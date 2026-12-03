@@ -55,5 +55,8 @@
 </div>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 {% block scripts %}{% endblock %}
+{# Every table in the app: sorting, row details, column picker, motion. After page scripts, so
+   tables they draw are enhanced too. #}
+<script src="{{ url_for('static', filename='tables.js') }}"></script>
 </body>
 </html>

@@ -492,7 +492,7 @@ def test_campaign_page_leads_to_review(client, conn, cfg, ai_on, playbook_id):
     campaign_id = ai_campaign(conn, playbook_id, leads=2)
     scheduler.plan(conn, ai_on)
     page = client.get(f"/campaigns/{campaign_id}").get_data(as_text=True)
-    assert "Review 1 email" not in page and "<th>AI fields</th>" in page
+    assert "Review 1 email" not in page and '<th data-col="@ai">AI fields</th>' in page
     assert f"/review?campaign={campaign_id}&amp;status=pending" in page  # legend links
 
     scheduler.run(conn, cfg, ai_on, max_items=1, provider=FakeProvider())

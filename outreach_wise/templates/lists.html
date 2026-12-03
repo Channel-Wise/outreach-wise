@@ -22,7 +22,7 @@
           <td class="small">{% if l.sheet_url %}Google Sheet · {{ l.sheet_tab }}{% else %}<span class="muted">Files and leads added by hand</span>{% endif %}</td>
           <td class="num"><a href="{{ url_for('leads', list=l.id) }}">{{ "{:,}".format(l.total) }}</a></td>
           <td class="num">{{ "{:,}".format(l.fresh) }}</td>
-          <td class="small muted nowrap">{% if last %}{{ last.at | local }}{% if last.error %} · <span style="color:var(--bad)">failed</span>{% endif %}{% else %}—{% endif %}</td>
+          <td class="small muted nowrap" data-sort="{{ last.at if last else '' }}">{% if last %}{{ last.at | local }}{% if last.error %} · <span style="color:var(--bad)">failed</span>{% endif %}{% else %}—{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

@@ -20,7 +20,7 @@
       <div class="banner warn">{{ icon("alert") }}<span class="grow">Your OAuth client doesn't list <code>{{ redirect_uri }}</code> as an authorized redirect URI, so Google will refuse the connection. Add it under Google Cloud Console → Clients → your client → Authorized redirect URIs.</span></div>
     {% endif %}
     {% if accounts %}
-    <div class="table-wrap"><table class="table">
+    <div class="table-wrap"><table class="table" data-sort="off" data-details="off">
       <thead><tr><th>Inbox</th><th>Status</th><th>Daily limit</th><th></th></tr></thead>
       <tbody>
       {% for a in accounts %}

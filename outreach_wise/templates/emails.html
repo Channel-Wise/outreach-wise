@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, badge, mode_badge, pager, csrf with context %}
+{% from "_tables.html" import column_picker, column_picker_form, th with context %}
 {% block title %}Emails{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -40,26 +41,29 @@
   </select>
   <span class="spacer"></span>
   <input type="search" name="q" value="{{ filters.q }}" placeholder="Search recipient, subject or text" aria-label="Search emails" style="width:260px">
+  {% if sort and not sort.is_default %}<input type="hidden" name="sort" value="{{ sort.col }}"><input type="hidden" name="dir" value="{{ 'desc' if sort.desc else 'asc' }}">{% endif %}
+  {% if rows %}{{ column_picker("emails", cols, scope_label="Sent emails") }}{% endif %}
 </form>
 
 <div class="card flush">
   {% if rows %}
-  <div class="table-wrap"><table class="table email-log">
-    <thead><tr><th>When</th><th>To</th><th>Campaign</th><th>Step</th><th>Email</th><th>Status</th></tr></thead>
+  <div class="table-wrap"><table class="table email-log" id="emails-table" data-enter data-row-title="Email">
+    <thead><tr>{{ th("@when", "When", sort) }}{{ th("to", "To", sort, pick=false) }}{% for c in cols.fields %}{{ th(c, c.replace('_', ' '), sort) }}{% endfor %}{{ th("@campaign", "Campaign", sort) }}{{ th("@step", "Step", sort) }}{{ th("@email", "Email", sort) }}{{ th("@status", "Status", sort) }}</tr></thead>
     <tbody>
-    {% for m in rows %}
+    {% for m in rows %}{% set f = m.fields | fields %}
       <tr>
-        <td class="nowrap muted">{{ (m.sent_at or m.created_at) | local }}</td>
+        <td class="nowrap muted" data-col="@when">{{ (m.sent_at or m.created_at) | local }}</td>
         <td><a href="{{ url_for('lead', lead_id=m.lead_id) }}">{{ m.to_email }}</a>{% if m.account_email %}<div class="muted small">from {{ m.account_email }}</div>{% endif %}</td>
-        <td><a href="{{ url_for('campaign', campaign_id=m.campaign_id) }}">{{ m.campaign_name }}</a></td>
-        <td class="nowrap">{{ "First email" if m.position == 1 else "Follow-up " ~ (m.position - 1) }}{% if m.label != "A" %} · {{ m.label }}{% endif %}</td>
-        <td class="email-cell">
+        {% for c in cols.fields %}<td class="truncate" style="max-width:220px" data-col="{{ c }}" {% if f.get(c) %}title="{{ f.get(c) }}"{% endif %}>{{ f.get(c, '') }}</td>{% endfor %}
+        <td data-col="@campaign"><a href="{{ url_for('campaign', campaign_id=m.campaign_id) }}">{{ m.campaign_name }}</a></td>
+        <td class="nowrap" data-col="@step">{{ "First email" if m.position == 1 else "Follow-up " ~ (m.position - 1) }}{% if m.label != "A" %} · {{ m.label }}{% endif %}</td>
+        <td class="email-cell" data-col="@email">
           <details><summary>{{ m.subject }}</summary><pre class="mail-body">{{ m.body }}</pre></details>
           {% if m.reply_snippet %}<div class="quote small"><strong>Reply:</strong> {{ m.reply_snippet }}</div>{% endif %}
           {% if m.bounced_at and m.bounce_snippet %}<div class="quote small bounce"><strong>Bounced:</strong> {{ m.bounce_snippet | truncate(220) }}</div>{% endif %}
           {% if m.error %}<div class="small" style="color:var(--bad)">{{ m.error }}</div>{% endif %}
         </td>
-        <td class="nowrap">{% if m.bounced_at %}{{ badge('bounced') }}{% else %}{{ badge(m.status, "dry run" if m.status == "dry_run" else None) }}{% endif %}{% if m.replied_at %} {{ badge('replied') }}{% endif %}</td>
+        <td class="nowrap" data-col="@status">{% if m.bounced_at %}{{ badge('bounced') }}{% else %}{{ badge(m.status, "dry run" if m.status == "dry_run" else None) }}{% endif %}{% if m.replied_at %} {{ badge('replied') }}{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -73,6 +77,7 @@
   {% endif %}
 </div>
 
+{{ column_picker_form("emails", scope="emails") }}
 {% else %}
 <div class="stats">
   <div class="stat"><div class="label">In queue</div><div class="value">{{ q.total }}</div><div class="sub">active sequences</div></div>
@@ -88,18 +93,18 @@
 
 <div class="card flush">
   {% if q.rows %}
-  <div class="table-wrap"><table class="table">
-    <thead><tr><th>#</th><th>Lead</th><th>Campaign</th><th>Next email</th><th>Inbox</th><th>Due</th><th>Estimated send</th></tr></thead>
+  <div class="table-wrap"><table class="table" id="queue-table" data-enter data-row-title="Queued email">
+    <thead><tr><th class="num">#</th><th>Lead</th><th>Campaign</th><th>Next email</th><th>Inbox</th><th>Due</th><th>Estimated send</th></tr></thead>
     <tbody>
     {% for r in q.rows %}
       <tr>
         <td class="muted num">{{ loop.index }}</td>
         <td><a href="{{ url_for('lead', lead_id=r.lead_id) }}">{{ r.email }}</a></td>
         <td><a href="{{ url_for('campaign', campaign_id=r.campaign_id) }}">{{ r.campaign_name }}</a> {% if r.mode != 'live' %}<span class="badge accent">dry run</span>{% endif %}</td>
-        <td class="nowrap">{{ "First email" if r.next_step == 1 else "Follow-up " ~ (r.next_step - 1) }}</td>
+        <td class="nowrap" data-sort="{{ r.next_step }}">{{ "First email" if r.next_step == 1 else "Follow-up " ~ (r.next_step - 1) }}</td>
         <td class="small">{{ r.account_email or "next free inbox" }}</td>
-        <td class="nowrap muted">{{ "now" if r.due_now else r.due | local }}</td>
-        <td class="nowrap">
+        <td class="nowrap muted" data-sort="{{ r.due }}">{{ "now" if r.due_now else r.due | local }}</td>
+        <td class="nowrap" data-sort="{{ r.eta or '' }}">
           {% if r.mode != 'live' %}<span class="muted">not sent (dry run)</span>
           {% elif r.eta %}≈ {{ r.eta | local("%a %H:%M") }}
           {% elif r.due_now %}<span class="muted">next sending window</span>

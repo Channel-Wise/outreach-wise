@@ -13,13 +13,13 @@
     </div>
     {% if rows %}
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Email or domain</th><th>Reason</th><th>Added</th><th></th></tr></thead>
+      <thead><tr><th>Email or domain</th><th>Reason</th><th>Added</th><th data-nosort></th></tr></thead>
       <tbody>
       {% for s in rows %}
         <tr>
           <td class="mono">{{ s.value }}</td>
           <td><span class="badge plain">{{ s.reason }}</span></td>
-          <td class="muted nowrap">{{ s.created_at | local("%b %d, %Y") }}</td>
+          <td class="muted nowrap" data-sort="{{ s.created_at }}">{{ s.created_at | local("%b %d, %Y") }}</td>
           <td class="num"><form method="post" action="{{ url_for('suppression_delete', suppression_id=s.id) }}" class="inline" data-confirm="Allow emailing this again?">{{ csrf() }}<button class="btn sm ghost">Remove</button></form></td>
         </tr>
       {% endfor %}

@@ -15,6 +15,7 @@
   --accent-ink: #ffffff;
   --accent-soft: #eeeefc;
   --accent-soft-ink: #3632a8;
+  --accent-soft-hover: #e3e2fa;
   --good: #146c3a;
   --good-soft: #e3f4e9;
   --warn: #8a5600;
@@ -51,6 +52,7 @@
     --accent-ink: #12121a;
     --accent-soft: #26254a;
     --accent-soft-ink: #c3c1ff;
+    --accent-soft-hover: #2f2e5a;
     --good: #6fd394;
     --good-soft: #17301f;
     --warn: #f2c063;
@@ -169,7 +171,16 @@ table.table { width: 100%; border-collapse: collapse; }
 .table th, .table td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
 .table th { white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface); }
 .table tr:last-child td { border-bottom: 0; }
-.table tbody tr:hover td { background: var(--surface-2); }
+.table td { background: var(--row-bg, transparent); transition: background-color 0.15s ease, box-shadow 0.15s ease; }
+/* Row states set one --row-bg that every cell (sticky ones too) paints, so hover and selection
+   always cover the whole row the same way. */
+.table tbody tr:hover { --row-bg: var(--surface-2); }
+.table tbody tr.picked { --row-bg: var(--accent-soft); }
+.table tbody tr:has(> td:first-child > input[type=checkbox]:checked) { --row-bg: var(--accent-soft); }
+.table tbody tr.picked:hover { --row-bg: var(--accent-soft-hover); }
+.table tbody tr:has(> td:first-child > input[type=checkbox]:checked):hover { --row-bg: var(--accent-soft-hover); }
+.table tbody tr.picked > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.table tbody tr:has(> td:first-child > input[type=checkbox]:checked) > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .card.flush .table th:first-child, .card.flush .table td:first-child { padding-left: 18px; }
 .card.flush .table th:last-child, .card.flush .table td:last-child { padding-right: 18px; }
@@ -497,7 +508,6 @@ button.node:hover { border-color: var(--accent); }
 
 .picker-table { max-height: 440px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .picker-table tbody tr { cursor: pointer; }
-.picker-table tr.picked td { background: var(--accent-soft); }
 .picker-table input[type=checkbox] { accent-color: var(--accent); }
 .table.sticky th, .picker-table th { position: sticky; top: 0; z-index: 1; }
 .picker-foot { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); flex-wrap: wrap; }
@@ -762,3 +772,199 @@ kbd { font: 11px var(--mono); padding: 0 5px; border: 1px solid currentColor; bo
 .picker-list { gap: 8px; margin-bottom: 12px; }
 .picker-list label { font-size: 13px; color: var(--text-2); font-weight: 600; }
 .picker-list select { width: auto; min-width: 220px; }
+
+/* --- data tables: column picker ------------------------------------------------------------
+   One module for every table: tables.py, templates/_tables.html, static/tables.js.
+   The picker is a <details> popover, so it also works without JavaScript. */
+.colpick { position: relative; }
+.card.flush:has(.colpick[open]) { overflow: visible; } /* let the popover out of a clipped card */
+.colpick > summary { list-style: none; }
+.colpick > summary::-webkit-details-marker { display: none; }
+.colpick[open] > summary { margin: 0; background: var(--surface-2); }
+.colpick.start .popover { right: auto; left: 0; transform-origin: top left; }
+.colpick summary .count { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 2px; }
+.popover {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
+  width: 300px; max-width: calc(100vw - 32px); max-height: min(70vh, 560px);
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: 0 12px 32px -8px rgba(20, 20, 18, 0.18), 0 2px 6px rgba(20, 20, 18, 0.06);
+  transform-origin: top right;
+  animation: popover-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-color-scheme: dark) { .popover { box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6); } }
+@keyframes popover-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.popover-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 12px 14px 8px; }
+.popover-filter[type=search] { margin: 0 14px 8px; width: calc(100% - 28px); padding: 6px 9px; font-size: 13px; }
+.popover-section { padding: 6px 6px 8px; border-top: 1px solid var(--border); overflow-y: auto; }
+.popover-section:first-of-type { flex: 1; min-height: 0; }
+.popover-label {
+  display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.popover-links { display: flex; gap: 10px; text-transform: none; letter-spacing: 0; }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); font: 550 12px var(--font); cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+.col-option {
+  display: flex; align-items: center; gap: 9px; margin: 0; padding: 6px 8px; border-radius: 6px;
+  font-weight: 500; font-size: 13.5px; color: var(--text); cursor: pointer;
+}
+.col-option:hover { background: var(--surface-2); }
+.col-option input { margin: 0; flex: none; accent-color: var(--accent); }
+.col-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize; }
+.col-option code { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font: 11px var(--mono); color: var(--muted); }
+.col-option[hidden] { display: none; }
+.popover-empty { padding: 6px 8px; margin: 0; }
+.popover-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.popover-foot [data-cp=status] { flex: 1; text-align: right; }
+.js-colpick .popover-foot [data-cp=save] { display: none; }
+.colpick > summary.btn.sm svg { width: 14px; height: 14px; }
+
+/* Lead tables: checkbox and email stay put while wide tables scroll sideways. */
+.lead-table tbody tr { --row-bg: var(--surface); } /* sticky cells need an opaque row */
+.lead-table th:nth-child(-n+2), .lead-table td:nth-child(-n+2) { position: sticky; z-index: 1; }
+.lead-table th:nth-child(-n+2) { background: var(--surface); }
+.lead-table thead th:nth-child(-n+2) { z-index: 2; }
+.lead-table th:first-child, .lead-table td:first-child { left: 0; width: 48px; min-width: 48px; padding-right: 12px; }
+.lead-table th:nth-child(2), .lead-table td:nth-child(2) { left: 48px; }
+.table-wrap.scrolled .lead-table th:nth-child(2), .table-wrap.scrolled .lead-table td:nth-child(2) { box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgba(20, 20, 18, 0.12); }
+.lead-table .col-in { animation: col-in 0.2s ease-out; }
+@keyframes col-in { from { opacity: 0; } }
+
+/* --- data tables: sorting --------------------------------------------------------------------
+   The arrow appears on hover, points the way the column is sorted, and turns over when the
+   direction flips, hovered or not. Rotation and the hover nudge use the separate `rotate` and
+   `translate` properties, so one state never cancels the other. */
+.th-sort {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap; cursor: pointer;
+  transition: color 0.15s ease;
+}
+.th-sort:hover { color: var(--text); text-decoration: none; }
+.th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.sort-icon {
+  width: 12px; height: 12px; flex: none; opacity: 0; translate: 0 -2px; rotate: 0deg;
+  transition: opacity 0.15s ease, translate 0.25s cubic-bezier(0.16, 1, 0.3, 1), rotate 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.th-sort:hover .sort-icon, .th-sort:focus-visible .sort-icon { opacity: 0.45; translate: 0 0; }
+th[aria-sort] .th-sort { color: var(--text); }
+th[aria-sort] .sort-icon { opacity: 1; translate: 0 0; }
+th[aria-sort="ascending"] .sort-icon { rotate: 180deg; }
+
+/* --- data tables: row details ----------------------------------------------------------------
+   A narrow last column with an "open" button (faint until the row is hovered), and a side panel
+   listing every value of the row. The panel slides in from the right; stepping to the next or
+   previous row slides the values in from that direction. */
+.table th.row-open, .table td.row-open { width: 36px; padding-left: 0; padding-right: 10px; text-align: right; vertical-align: middle; }
+.card.flush .table th.row-open, .card.flush .table td.row-open { padding-right: 12px; }
+.row-open-btn {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent;
+  border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0.35;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.row-open-btn svg { width: 15px; height: 15px; }
+tr:hover .row-open-btn, .row-open-btn:focus-visible, tr.is-open .row-open-btn { opacity: 1; }
+.row-open-btn:hover { background: var(--surface); border-color: var(--border-strong); color: var(--text); transform: scale(1.08); }
+.row-open-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .row-open-btn { opacity: 1; } }
+.table[data-details]:not([data-details="off"]) tbody tr, .table tbody tr:has(> td.row-open) { cursor: pointer; }
+.table tbody tr.is-open { --row-bg: var(--accent-soft); }
+.table tbody tr.is-open > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+.row-panel {
+  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(460px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  padding: 0; border: 0; border-left: 1px solid var(--border); background: var(--surface); color: var(--text);
+  box-shadow: -24px 0 48px -24px rgba(20, 20, 18, 0.25);
+  display: flex; flex-direction: column;
+  animation: panel-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.row-panel:not([open]) { display: none; }
+.row-panel::backdrop { background: rgba(10, 10, 12, 0.32); animation: fade-in 0.25s ease; }
+.row-panel.closing { animation: panel-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards; }
+.row-panel.closing::backdrop { animation: fade-out 0.18s ease forwards; }
+@keyframes panel-in { from { transform: translateX(32px); opacity: 0; } }
+@keyframes panel-out { to { transform: translateX(32px); opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+.row-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 16px 14px 20px; border-bottom: 1px solid var(--border); }
+.row-panel-heading { min-width: 0; }
+.row-panel-kind { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.row-panel h2 { margin-top: 2px; font-size: 16px; overflow-wrap: anywhere; }
+.row-panel-nav { display: flex; align-items: center; gap: 2px; flex: none; }
+.row-panel-nav [data-rp=pos] { margin-right: 6px; font-variant-numeric: tabular-nums; }
+.row-panel-nav .btn { width: 30px; padding: 0; font-size: 14px; }
+.row-panel-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px 8px 16px; }
+.row-panel-body.swap-down { animation: values-in-down 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+.row-panel-body.swap-up { animation: values-in-up 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes values-in-down { from { opacity: 0; transform: translateY(10px); } }
+@keyframes values-in-up { from { opacity: 0; transform: translateY(-10px); } }
+.row-field { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 10px 40px 10px 12px; border-radius: 8px; transition: background-color 0.15s ease; }
+.row-field + .row-field { border-top: 1px solid var(--border); }
+.row-field:hover { background: var(--surface-2); }
+.row-field dt { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.row-field dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.row-field dd .truncate, .row-field dd.truncate { max-width: none; white-space: normal; }
+.row-field dd .mail-body { margin: 6px 0 0; }
+.row-field.is-hidden dt { color: var(--muted); }
+.row-field-tag { margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: var(--surface-2); font-size: 10.5px; letter-spacing: 0; text-transform: none; font-weight: 550; }
+.row-copy {
+  position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.row-copy svg { width: 14px; height: 14px; }
+.row-field:hover .row-copy, .row-copy:focus-visible { opacity: 1; }
+.row-copy:hover { background: var(--surface); color: var(--text); }
+.row-copy.copied { opacity: 1; color: var(--good); animation: check-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@media (hover: none) { .row-copy { opacity: 1; } }
+.row-panel-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.row-panel-foot:empty { display: none; }
+
+/* --- data tables: motion ---------------------------------------------------------------------
+   Rows rise in on load and after a sort (tables.js adds .entering), with a short
+   stagger on the first rows; a server sort dims the rows and runs a shimmer until the page
+   arrives. Same idioms as motionsites.ai's fade-up and shimmer, scaled down for dense data. */
+@keyframes row-in { from { opacity: 0; transform: translateY(6px); } }
+.table.entering tbody tr { animation: row-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: 170ms; }
+.table.entering tbody tr:nth-child(1) { animation-delay: 0ms; }
+.table.entering tbody tr:nth-child(2) { animation-delay: 14ms; }
+.table.entering tbody tr:nth-child(3) { animation-delay: 28ms; }
+.table.entering tbody tr:nth-child(4) { animation-delay: 42ms; }
+.table.entering tbody tr:nth-child(5) { animation-delay: 56ms; }
+.table.entering tbody tr:nth-child(6) { animation-delay: 70ms; }
+.table.entering tbody tr:nth-child(7) { animation-delay: 84ms; }
+.table.entering tbody tr:nth-child(8) { animation-delay: 98ms; }
+.table.entering tbody tr:nth-child(9) { animation-delay: 112ms; }
+.table.entering tbody tr:nth-child(10) { animation-delay: 126ms; }
+.table.entering tbody tr:nth-child(11) { animation-delay: 140ms; }
+.table.entering tbody tr:nth-child(12) { animation-delay: 155ms; }
+@keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.table.loading tbody { opacity: 0.5; transition: opacity 0.2s ease; }
+.table.loading thead th {
+  background-image: linear-gradient(90deg, transparent 0%, var(--accent-soft) 50%, transparent 100%);
+  background-size: 200% 100%; animation: shimmer 1.2s linear infinite;
+}
+/* Checkboxes give a small spring when ticked; the bulk bar tints while something is selected. */
+@keyframes check-pop { 50% { transform: scale(1.18); } }
+.table input[type=checkbox]:checked, .col-option input:checked { animation: check-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.bulk-bar { transition: background-color 0.2s ease; }
+.bulk-bar:has([data-l=action]:not(:disabled)) { background: var(--accent-soft); }
+.bulk-bar:has([data-l=action]:not(:disabled)) [data-l=summary] { color: var(--accent-soft-ink); }
+/* The picker eases out as well as in; "Saved" fades in green. */
+@keyframes popover-out { to { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+.colpick.closing .popover { animation: popover-out 0.12s cubic-bezier(0.4, 0, 1, 1) forwards; }
+@keyframes fade-in { from { opacity: 0; } }
+[data-cp=status].saved { color: var(--good); animation: fade-in 0.2s ease; }
+/* An opened email in the log slides down into place. */
+.email-log details[open] > .mail-body { animation: row-in 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .popover { animation: fade-in 0.12s linear; }
+  .colpick.closing .popover { animation: none; }
+  .lead-table .col-in, .table.entering tbody tr, .email-log details[open] > .mail-body,
+  .table input[type=checkbox]:checked, .col-option input:checked { animation: none; }
+  .table.loading thead th { animation: none; }
+  .sort-icon { transition: opacity 0.15s ease; translate: 0 0; }
+  .row-panel, .row-panel.closing { animation: fade-in 0.15s linear; }
+  .row-panel.closing { animation: fade-out 0.12s linear forwards; }
+  .row-panel-body.swap-down, .row-panel-body.swap-up, .row-copy.copied, .row-open-btn:hover { animation: none; transform: none; }
+}

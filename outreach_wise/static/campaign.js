@@ -794,7 +794,7 @@
     const table = $(".picker-table table", root);
     const chosen = new Set();
     const MAX_ROWS = 300;
-    const shown = columns.slice(0, 4);
+    // Every field gets a column; the shared column picker (tables.js) hides the ones not chosen.
     let how = "pick";
     let matches = [];
     let leads = allLeads;
@@ -831,9 +831,20 @@
         for (const l of matches.slice(0, MAX_ROWS)) e.target.checked ? chosen.add(l.id) : chosen.delete(l.id);
         draw();
       } })),
-      el("th", { text: "Email" }),
-      shown.map((c) => el("th", { text: c.replace(/_/g, " ") })),
-      el("th", { text: "Status" })));
+      el("th", { "data-sort-key": "email", text: "Email" }),
+      columns.map((c) => el("th", { "data-col": c, text: c.replace(/_/g, " ") })),
+      el("th", { "data-col": "@status", text: "Status" })));
+
+    // tables.js makes these headers sortable and, since we redraw the rows ourselves, asks us
+    // to sort through a "tablesort" event (data-sort="event" on the table).
+    table.addEventListener("tablesort", (e) => {
+      const { col, desc, compare } = e.detail;
+      const value = (l) => (col === "email" ? l.email : col === "@status" ? l.status : l.fields[col]);
+      allLeads.sort((a, b) => compare(value(a), value(b), desc));
+      useList(listId);
+      filter();
+      draw();
+    });
 
     function filter() {
       const q = p("search").value.trim().toLowerCase();
@@ -848,13 +859,13 @@
         const tr = el("tr", { class: chosen.has(l.id) ? "picked" : "" },
           el("td", {}, box),
           el("td", { class: "truncate", text: l.email }),
-          shown.map((c) => el("td", { class: "truncate", text: l.fields[c] ?? "" })),
-          el("td", {}, el("span", { class: `badge ${l.status === "contacted" ? "info" : ""}`, text: l.status })));
+          columns.map((c) => el("td", { class: "truncate", "data-col": c, title: l.fields[c] ?? "", text: l.fields[c] ?? "" })),
+          el("td", { "data-col": "@status" }, el("span", { class: `badge ${l.status === "contacted" ? "info" : ""}`, text: l.status })));
         tr.addEventListener("click", (e) => { if (e.target !== box) { box.checked = !box.checked; box.dispatchEvent(new Event("change")); } });
         return tr;
       });
       table.tBodies[0].replaceChildren(...rows);
-      if (!rows.length) table.tBodies[0].append(el("tr", {}, el("td", { colspan: shown.length + 3, class: "muted", text: leads.length ? "No leads match." : listId ? "No eligible leads in this list." : "No eligible leads. Add some on the Leads page." })));
+      if (!rows.length) table.tBodies[0].append(el("tr", {}, el("td", { colspan: columns.length + 4, class: "muted", text: leads.length ? "No leads match." : listId ? "No eligible leads in this list." : "No eligible leads. Add some on the Leads page." })));
       const allBox = $("thead input", table);
       const visible = matches.slice(0, MAX_ROWS);
       allBox.checked = visible.length > 0 && visible.every((l) => chosen.has(l.id));
