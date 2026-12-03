@@ -359,6 +359,7 @@ DEFAULT_SETTINGS = {
     "sync_interval_minutes": 30,
     "inbox_poll_minutes": 2,
     "sending_paused": False,
+    "theme": "dark",  # dark | light | system (Channel Wise's dark and light palettes)
     # AI personalization (opt-in). Keys live encrypted in kv (ai_api_key, youtube_api_key).
     "ai_enabled": False,
     "ai_provider": "anthropic",  # anthropic | claude_code

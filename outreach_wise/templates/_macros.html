@@ -40,6 +40,29 @@
 </svg>
 {%- endmacro %}
 
+{#- The theme on <html>: data-theme is the setting, data-mode the palette in use. "system" is
+    resolved here, before the first paint, and follows the OS while the page is open. -#}
+{% macro theme_attrs() -%}
+data-theme="{{ theme or 'dark' }}" data-mode="{{ 'light' if theme == 'light' else 'dark' }}"
+{%- endmacro %}
+
+{% macro theme_head() -%}
+<meta name="theme-color" content="{{ '#FFE1C7' if theme == 'light' else '#11131D' }}">
+<script>
+(() => {
+  const root = document.documentElement;
+  if (root.dataset.theme !== "system") return;
+  const light = matchMedia("(prefers-color-scheme: light)");
+  const apply = () => {
+    root.dataset.mode = light.matches ? "light" : "dark";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light.matches ? "#FFE1C7" : "#11131D");
+  };
+  apply();
+  light.addEventListener("change", apply);
+})();
+</script>
+{%- endmacro %}
+
 {#- The Channel Wise mark, the same as channel-wise/templates/_mark.html. Inline with
     currentColor rather than an <img> or fixed fills, so it takes the text colour around it and
     follows the theme: light on the dark palette, brown on the light one. -#}

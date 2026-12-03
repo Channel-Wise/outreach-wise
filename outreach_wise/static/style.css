@@ -4,8 +4,12 @@
    two products share colour, type and shape. Layer 0 is the six palette slots and the type /
    shape / motion choices, copied from there; layer 1 derives every surface, line, text and
    tint from them with the same formulas; layer 2 maps the names this stylesheet already
-   uses onto layer 1, so the rest of the file did not have to change. Like Channel Wise, the
-   app is dark by default. */
+   uses onto layer 1, so the rest of the file did not have to change.
+
+   Two palettes, like Channel Wise's own dark/light toggle: "dark" (the default) and its light
+   theme "neutral_elegance". <html data-mode="dark|light"> picks one; Settings → Appearance sets
+   it (Dark, Light, or Match system, which a small script in <head> resolves). A light palette
+   only swaps layer 0, including which way surfaces and text run (--p-depth / --p-lift). */
 
 /* ---------------------------------------------------------------- layer 0: palette + choices */
 :root {
@@ -52,6 +56,35 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-instant: 80ms; --dur-fast: 120ms; --dur-base: 200ms; --dur-slow: 400ms;
+}
+
+/* Channel Wise "neutral_elegance": the light theme its dark/light toggle switches to.
+   Values from channel-wise/static/css/palettes.css. */
+:root[data-mode="light"] {
+  --p-ink:         #FFDBBB;
+  --p-line:        #CCBEB1;
+  --p-accent:      #664930;
+  --p-accent-deep: #43280F;
+  --p-text-high:   #725943;
+  --p-text-mid:    #624A34;
+  --p-positive:    #0A7A5E;
+  --p-warning:     #7F8312;
+  --p-negative:    #C4374F;
+  --p-on-accent:   #FFFFFF;  /* 8.2:1 on the button */
+  --p-accent-text: #664930;  /* 6.6:1 on the page */
+  --p-depth: #FFF;           /* a light theme runs the other way */
+  --p-lift:  #000;
+  --p-scheme: light;
+  --p-ramp-deepest: 100%; --p-ramp-base: 82%; --p-ramp-soft: 68%;
+  --p-ramp-mid: 54%; --p-ramp-raised: 38%; --p-ramp-elevated: 24%;
+  --p-tint-accent: #F4D7BD; --p-tint-accent-soft: #FADCC2; --p-tint-accent-strong: #EDCFB5;
+  --p-tint-positive: #CBDFD7; --p-tint-positive-strong: #BBD9CD;
+  --p-tint-warning: #F3D9B7; --p-tint-warning-strong: #D1D3BF;
+  --p-tint-negative: #F5C5B3; --p-tint-negative-strong: #DDB6B7;
+  /* Chart hues deep enough to read on cream. */
+  --series-2: #B0592B;
+  --cat-1: #664930; --cat-2: #B0592B; --cat-3: #2F7F6C; --cat-4: #8A7A12;
+  --cat-5: #9B4A78; --cat-6: #4F7A2E; --cat-7: #5D4C9E; --cat-8: #B03A3A;
 }
 
 /* ---------------------------------------------------------------- layer 1: semantic tokens */
@@ -1046,6 +1079,37 @@ tr:hover .row-open-btn, .row-open-btn:focus-visible, tr.is-open .row-open-btn { 
   .row-panel.closing { animation: fade-out 0.12s linear forwards; }
   .row-panel-body.swap-down, .row-panel-body.swap-up, .row-copy.copied, .row-open-btn:hover { animation: none; transform: none; }
 }
+
+/* Settings → Appearance: one tile per theme, each with a small preview of its palette. The
+   previews are fixed colours on purpose: they show the other theme, not the current one. */
+.theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.theme-option {
+  display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 10px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--shape-lg); background: var(--surface);
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.theme-option:hover { border-color: var(--border-strong); }
+.theme-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.theme-option:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.theme-option input { position: absolute; opacity: 0; pointer-events: none; }
+.theme-option-text { display: flex; flex-direction: column; }
+.theme-option-text strong { font-weight: 600; }
+.theme-preview {
+  position: relative; display: grid; grid-template-columns: 28% 1fr; grid-template-rows: 1fr 1fr; gap: 5px;
+  height: 64px; padding: 6px; border-radius: var(--shape-md); overflow: hidden;
+  --pv-bg: #11131D; --pv-card: #191C2A; --pv-line: #2C444C; --pv-accent: #0474C4;
+  background: var(--pv-bg); border: 1px solid var(--pv-line);
+}
+.theme-preview i { display: block; border-radius: 3px; background: var(--pv-card); border: 1px solid var(--pv-line); }
+.theme-preview i:first-child { grid-row: 1 / 3; }
+.theme-preview i:nth-child(2) { background: var(--pv-accent); border-color: transparent; width: 45%; height: 10px; align-self: center; }
+.theme-preview--light { --pv-bg: #FFE1C7; --pv-card: #FFEDDD; --pv-line: #CCBEB1; --pv-accent: #664930; }
+.theme-preview--system { background: linear-gradient(135deg, #11131D 50%, #FFE1C7 50%); }
+.theme-preview--system i { background: color-mix(in srgb, #191C2A 50%, #FFEDDD); border-color: #8D97A8; }
+.js-theme .theme-save { display: none; }
+/* A short cross-fade while the palette changes, so the switch doesn't flash. */
+.theme-switching, .theme-switching * { transition: background-color var(--dur-base) ease, border-color var(--dur-base) ease, color var(--dur-base) ease !important; }
+@media (prefers-reduced-motion: reduce) { .theme-switching, .theme-switching * { transition: none !important; } }
 
 /* Dropdowns drawn by the app rather than the OS, so they match the inputs and buttons beside
    them in both themes: same height, border and fill, and a chevron in the muted text colour. */

@@ -322,3 +322,23 @@ def test_emails_page_lists_sent_emails(client, conn, cfg, google, account):
     assert message["to_email"] in page and "Address not found" in page and ">bounced<" in page
     assert message["to_email"] not in client.get("/emails?status=sent").data.decode()  # delivered only
 
+
+def test_theme_setting_applies_to_every_page(client, conn):
+    # Dark (Channel Wise's default) until changed; the sign-in page follows the setting too.
+    assert 'data-theme="dark" data-mode="dark"' in client.get("/login").get_data(as_text=True)
+    token = login(client)
+    response = client.post(
+        "/settings",
+        data={"csrf": token, "section": "appearance", "theme": "light"},
+        headers={"X-Requested-With": "fetch"},
+    )
+    assert response.get_json() == {"ok": True}
+    assert db.get_settings(conn)["theme"] == "light"
+    page = client.get("/settings").get_data(as_text=True)
+    assert 'data-theme="light" data-mode="light"' in page and 'value="light" checked' in page
+    # "Match system" is resolved in the browser, so the page starts dark and a script decides.
+    client.post("/settings", data={"csrf": token, "section": "appearance", "theme": "system"})
+    page = client.get("/").get_data(as_text=True)
+    assert 'data-theme="system" data-mode="dark"' in page and "prefers-color-scheme: light" in page
+    client.post("/settings", data={"csrf": token, "section": "appearance", "theme": "neon"})
+    assert db.get_settings(conn)["theme"] == "system"  # unknown values are refused

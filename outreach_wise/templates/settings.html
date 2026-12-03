@@ -89,6 +89,21 @@
     <div class="row" style="justify-content:flex-end"><button class="btn primary">Save</button></div>
   </form>
 
+  <form class="card" id="appearance" method="post" action="{{ url_for('settings_save') }}" data-theme-form>{{ csrf() }}<input type="hidden" name="section" value="appearance">
+    <div class="card-head"><div><h2>Appearance</h2><p>The same dark and light themes as Channel Wise. Applies to every page, including sign-in.</p></div>
+      <span class="muted small" data-theme-status aria-live="polite"></span></div>
+    <div class="theme-options" role="radiogroup" aria-label="Theme">
+      {% for value, label, note in [("dark", "Dark", "Channel Wise's default"), ("light", "Light", "Neutral elegance"), ("system", "Match system", "Follows your device")] %}
+      <label class="theme-option">
+        <input type="radio" name="theme" value="{{ value }}" {{ 'checked' if settings.theme == value }}>
+        <span class="theme-preview theme-preview--{{ value }}" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="theme-option-text"><strong>{{ label }}</strong><span class="muted small">{{ note }}</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="row theme-save" style="justify-content:flex-end"><button class="btn primary">Save</button></div>
+  </form>
+
   {% include "_ai_settings.html" %}
 
   <section class="card" id="danger">
@@ -100,4 +115,32 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}{{ super() }}<script src="{{ url_for('static', filename='smtp.js') }}"></script>{% endblock %}
+{% block scripts %}{{ super() }}<script src="{{ url_for('static', filename='smtp.js') }}"></script>
+<script>
+// Appearance: switch the theme at once, save in the background (the Save button is the no-JS path).
+(() => {
+  const form = document.querySelector("[data-theme-form]");
+  if (!form) return;
+  form.classList.add("js-theme");
+  const root = document.documentElement;
+  const status = form.querySelector("[data-theme-status]");
+  const light = matchMedia("(prefers-color-scheme: light)");
+  const modeFor = (theme) => (theme === "system" ? (light.matches ? "light" : "dark") : theme);
+  form.addEventListener("change", async (e) => {
+    if (e.target.name !== "theme") return;
+    const theme = e.target.value;
+    root.classList.add("theme-switching");
+    root.dataset.theme = theme;
+    root.dataset.mode = modeFor(theme);
+    setTimeout(() => root.classList.remove("theme-switching"), 300);
+    status.textContent = "Saving…";
+    try {
+      const response = await fetch(form.action, { method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" } });
+      status.textContent = response.ok ? "Saved" : "Couldn't save";
+    } catch {
+      status.textContent = "Couldn't save";
+    }
+  });
+  light.addEventListener("change", () => { if (root.dataset.theme === "system") root.dataset.mode = modeFor("system"); });
+})();
+</script>{% endblock %}

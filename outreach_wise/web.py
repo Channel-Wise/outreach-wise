@@ -19,6 +19,7 @@ from .security import encrypt, password_matches, read_unsubscribe_token
 
 PUBLIC_ENDPOINTS = {"login", "unsubscribe", "healthz", "static"}
 PAGE_SIZE = 50
+THEMES = ("dark", "light", "system")
 LEAD_STATUSES = ("new", "contacted", "replied", "bounced", "unsubscribed")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -79,6 +80,9 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
         context = {"csrf_token": session["csrf"], "cfg": cfg, "weekdays": WEEKDAYS}
+        # Every page, signed in or not, is drawn in the chosen theme (Settings → Appearance).
+        theme = db.get_settings(conn()).get("theme", "dark")
+        context["theme"] = theme if theme in THEMES else "dark"
         if session.get("auth"):
             c = conn()
             context["settings"] = db.get_settings(c)
@@ -1008,6 +1012,10 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
                     "min_gap_seconds": _bounded(form, "min_gap_seconds", 10, 3600),
                     "inbox_poll_minutes": _bounded(form, "inbox_poll_minutes", 1, 60),
                 }
+            elif section == "appearance":
+                if form.get("theme") not in THEMES:
+                    raise ValueError("Pick dark, light or match system.")
+                updates = {"theme": form["theme"]}
             elif section == "email":
                 updates = {
                     "from_name": " ".join(form.get("from_name", "").split())[:100],
@@ -1021,6 +1029,8 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         db.save_settings(c, updates)
         db.log_event(c, "settings", f"Updated {section} settings")
         c.commit()
+        if request.headers.get("X-Requested-With") == "fetch":  # the theme switch saves in place
+            return {"ok": True}
         flash("Settings saved.", "success")
         return redirect(url_for("settings_page") + f"#{section}")
 
