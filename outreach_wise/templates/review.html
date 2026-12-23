@@ -31,7 +31,7 @@
     {% for i in items %}
       {% set lf = i.lead_fields | fields %}
       <a class="review-item {{ 'active' if selected and selected.row.id == i.id }}" href="{{ url_for('review', status=status, campaign=campaign_id or None, id=i.id) }}">
-        <span class="t">{{ lf.get('channel_name') or lf.get('name') or i.email }}
+        <span class="t"><span class="name">{{ lf.get('channel_name') or lf.get('name') or i.email }}</span>
           {% if i.notes %}<span class="badge warn">note</span>{% elif i.status == 'needs_review' %}<span class="badge good">clean</span>{% endif %}</span>
         <span class="muted small">{{ i.email }}{% if i.status == 'skipped' %} · {{ i.skip_reason }}{% elif i.status == 'failed' %} · {{ i.error }}{% endif %}</span>
       </a>
@@ -39,7 +39,7 @@
     {% if status == "needs_review" and clean %}
       <form method="post" action="{{ url_for('review_approve_clean') }}" style="padding:8px 10px">{{ csrf() }}
         <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="campaign" value="{{ campaign_id or '' }}">
-        <button class="btn sm" onclick="return confirm('Approve every draft that passed all its checks, without opening them?')">Approve all that pass every check</button>
+        <button class="btn sm wrap" onclick="return confirm('Approve every draft that passed all its checks, without opening them?')">Approve all that pass every check</button>
       </form>
     {% endif %}
   </nav>
@@ -97,7 +97,7 @@
   </div>
 
   <div class="review-side stack">
-    {% if r.notes %}<section class="card" style="background:var(--warn-soft);border-color:transparent"><h3 class="subhead" style="margin-top:0;color:var(--warn)">Note for you</h3><p style="margin:0">{{ r.notes }}</p></section>{% endif %}
+    {% if r.notes %}<section class="card" style="background:var(--warn-soft);border-color:transparent"><h3 class="subhead" style="margin-top:0;color:var(--warn)">Note for you</h3><ul class="note-list">{% for n in r.notes | note_items %}<li>{{ n }}</li>{% endfor %}</ul></section>{% endif %}
     {% if selected.evidence %}
     <section class="card"><h3 class="subhead" style="margin-top:0">Where each claim came from</h3>
       <ul class="evidence">{% for e in selected.evidence %}<li><strong>{{ e.claim }}</strong><br><span class="muted">{{ e.source }}</span></li>{% endfor %}</ul>

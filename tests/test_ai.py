@@ -607,3 +607,21 @@ def test_campaign_ai_settings(client, conn, ai_on, playbook_id):
     row = conn.execute("SELECT playbook_id, require_approval FROM campaigns").fetchone()
     assert tuple(row) == (None, 0)
     assert "Pick a playbook" in " ".join(campaigns.go_live_blockers(conn, campaign_id))
+
+
+def test_reviewer_notes_become_a_list(client, conn, cfg, ai_on, playbook_id):
+    from outreach_wise.ai.web import note_items  # noqa: PLC0415
+
+    assert note_items("- One, two\n  goes on\n\n- Three - dash\n") == ["One, two goes on", "Three - dash"]
+    assert note_items("1. One\n2) Two") == ["One", "Two"]
+    assert note_items("First line\nSecond line") == ["First line", "Second line"]
+    assert note_items("3-12 months of videos are missing.") == ["3-12 months of videos are missing."]
+    assert note_items(None) == []
+
+    ai_campaign(conn, playbook_id, leads=1)
+    scheduler.plan(conn, ai_on)
+    scheduler.run(conn, cfg, ai_on, provider=FakeProvider())
+    conn.execute("UPDATE ai_fields SET notes = '- Check <b>this</b>\n- And that'")
+    conn.commit()
+    page = client.get("/review").get_data(as_text=True)
+    assert "<li>Check &lt;b&gt;this&lt;/b&gt;</li><li>And that</li>" in page
