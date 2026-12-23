@@ -7,7 +7,7 @@
   POST /lists/<id>/sync         sync its sheet now
   POST /lists/<id>/import       import a CSV or JSON file into it
   POST /lists/<id>/add          add one lead by hand
-  POST /lists/<id>/delete       delete the list (its leads stay)
+  POST /lists/<id>/delete       delete the list; with leads=delete, also the leads in no other list
   POST /leads/lists             add the selected leads to a list, or remove them from one
 
 Registered from web.create_app.
@@ -99,6 +99,7 @@ def register(app: Flask, cfg: Config, google: Google) -> None:
             total=sum(counts.values()),
             last=json.loads(row["last_sync"]) if row["last_sync"] else None,
             columns=_columns(c, list_id),
+            deletable=len(lists.only_in(c, list_id)),
             campaigns_using=c.execute(
                 "SELECT id, name, auto_enroll FROM campaigns WHERE list_id = ? ORDER BY id DESC", (list_id,)
             ).fetchall(),
@@ -188,6 +189,17 @@ def register(app: Flask, cfg: Config, google: Google) -> None:
     def lead_list_delete(list_id: int):
         c = conn()
         row = load(list_id)
+        if request.form.get("leads") == "delete":
+            deleted, kept = lists.delete_leads(c, lists.only_in(c, list_id))
+            lists.delete(c, list_id)
+            db.log_event(c, "leads", f"Deleted the list {row['name']} and {deleted} of its leads")
+            c.commit()
+            note = f" Kept {len(kept)} that already got a real email." if kept else ""
+            flash(
+                f"Deleted the list {row['name']} and {deleted} lead{'s' if deleted != 1 else ''}.{note}",
+                "success",
+            )
+            return redirect(url_for("lead_lists"))
         lists.delete(c, list_id)
         db.log_event(c, "leads", f"Deleted the list {row['name']} (its leads were kept)")
         c.commit()
