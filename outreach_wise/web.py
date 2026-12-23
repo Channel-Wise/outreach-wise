@@ -125,7 +125,9 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
     def login():
         error = None
         if request.method == "POST":
-            ip = request.remote_addr or "?"
+            # Behind a proxy every visitor shares its address, so one bot would lock everyone out.
+            ip = request.headers.get(cfg.client_ip_header) if cfg.client_ip_header else None
+            ip = ip or request.remote_addr or "?"
             recent = [t for t in failed_logins[ip] if t > time.time() - 900]
             failed_logins[ip] = recent
             if len(recent) >= 10:
