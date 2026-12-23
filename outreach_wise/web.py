@@ -1073,6 +1073,8 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         c.execute(
             "INSERT INTO accounts (email, refresh_token, scopes, daily_limit, created_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(email) DO UPDATE SET refresh_token = excluded.refresh_token, scopes = excluded.scopes,"
+            # An inbox added with an app password switches to the Gmail API; its password is dropped.
+            " transport = 'gmail_api', username = NULL, secret = NULL, smtp_host = NULL, imap_host = NULL,"
             " enabled = 1, last_error = NULL",
             (
                 result["email"],

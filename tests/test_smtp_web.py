@@ -3,7 +3,8 @@
 import pytest
 from test_web import client, login  # noqa: F401  (fixture + helper)
 
-from outreach_wise import autoconfig, db, deliverability, smtp_web
+from outreach_wise import autoconfig, db, deliverability, lists, sheets, smtp_web
+from outreach_wise.google import SCOPES
 from outreach_wise.security import decrypt
 from outreach_wise.transports import AuthError, SmtpImapTransport
 
@@ -193,3 +194,29 @@ def test_parse_rejects_garbage():
 def test_hints_name_the_provider_specific_fix():
     config = smtp_web._form_config({**FORM, "smtp_host": "smtp.gmail.com"})
     assert "app password" in smtp_web._hint(config)
+
+
+def test_google_sign_in_takes_over_an_smtp_inbox(client, conn, cfg, google, servers):  # noqa: F811
+    csrf = login(client)
+    client.post("/accounts/smtp", data={**FORM, "csrf": csrf})
+    before = conn.execute("SELECT * FROM accounts").fetchone()
+    conn.execute("UPDATE accounts SET daily_limit = 7")
+    conn.commit()
+    google.exchange_code = lambda code: {
+        "email": before["email"],
+        "refresh_token": "refresh-token",
+        "scopes": " ".join(SCOPES),
+    }
+    with client.session_transaction() as session:
+        session["oauth_state"] = "state"
+    client.get("/oauth/callback?state=state&code=code")
+
+    after = conn.execute("SELECT * FROM accounts").fetchone()  # still one inbox, now read over the API
+    assert (after["id"], after["transport"], after["daily_limit"]) == (before["id"], "gmail_api", 7)
+    assert decrypt(cfg.secret_key, after["refresh_token"]) == "refresh-token"
+    assert after["secret"] is None and after["imap_host"] is None
+
+    google.sheet = [["Email"], ["lead@leads.io"]]
+    lists.create(conn, "Sheet", {"sheet_url": "a" * 44, "sheet_tab": "Sheet1"})
+    conn.commit()
+    assert sheets.sync(conn, cfg, google)["created"] == 1
