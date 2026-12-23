@@ -2,7 +2,9 @@ import json
 
 import pytest
 
+from outreach_wise import db
 from outreach_wise.config import ConfigError, load_config
+from outreach_wise.web import create_app
 
 BASE = {"SECRET_KEY": "x" * 40, "ADMIN_PASSWORD": "long enough", "BASE_URL": "http://localhost:8010"}
 CLIENT = {
@@ -53,3 +55,18 @@ def test_registered_redirect_uri_on_base_url_is_reused():
 
     rules = {rule.rule for rule in create_app(cfg).url_map.iter_rules()}
     assert {"/oauth/callback", "/auth/callback"} <= rules
+
+
+def test_failed_logins_are_limited_per_visitor_behind_a_proxy(tmp_path, monkeypatch):
+    monkeypatch.setattr("outreach_wise.web.time.sleep", lambda _seconds: None)
+    cfg = load_config({**BASE, "DATABASE_PATH": str(tmp_path / "t.db"), "CLIENT_IP_HEADER": "X-Real-IP"})
+    db.init_db(cfg.database_path)
+    client = create_app(cfg).test_client()
+
+    def attempt(ip, password):
+        return client.post("/login", data={"password": password}, headers={"X-Real-IP": ip})
+
+    for _ in range(10):
+        attempt("203.0.113.1", "wrong")
+    assert b"Too many attempts" in attempt("203.0.113.1", BASE["ADMIN_PASSWORD"]).data
+    assert attempt("203.0.113.2", BASE["ADMIN_PASSWORD"]).status_code == 302

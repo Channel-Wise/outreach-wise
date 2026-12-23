@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir ".[ai]" \
  && mkdir -p /data && chown outreach /data
 
 USER outreach
-VOLUME ["/data"]
+# Mount a volume at /data to keep the database (no VOLUME line: Railway refuses to build with one).
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD python -c "import urllib.request,os; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/healthz')"

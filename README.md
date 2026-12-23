@@ -418,6 +418,7 @@ the UI.
 | `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET` | | Entra app registration for Microsoft 365 inboxes. |
 | `BASE_URL` | `http://localhost:8000` | Public URL, used for OAuth redirects and unsubscribe links. |
 | `HOST` / `PORT` | `127.0.0.1` / `8000` | Listen address. |
+| `CLIENT_IP_HEADER` | | Header your proxy sets to the visitor's IP, e.g. `X-Real-IP` on Railway. Makes the failed-login limit per visitor. |
 | `DATABASE_PATH` | `data/outreach-wise.db` | SQLite file. |
 | `RUN_WORKER` | `true` | Run the worker inside the web process. |
 | `WORKER_TICK_SECONDS` | `15` | How often the worker wakes up. |
@@ -439,6 +440,19 @@ and "unsubscribe" replies.
   }
   ```
 
+- **Railway** (one shared copy for a small team):
+  1. Create a service from the GitHub repo. The Dockerfile is detected automatically.
+  2. Attach a volume at `/data`, and set a backup schedule on it.
+  3. Set `SECRET_KEY`, `ADMIN_PASSWORD`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+     `BASE_URL=https://<your domain>`, `PORT=8000`, `CLIENT_IP_HEADER=X-Real-IP` and
+     `RAILWAY_RUN_UID=0` (lets the app write to the volume). Leave `HOST` unset.
+  4. Add the custom domain with target port 8000, create the CNAME and TXT records Railway shows,
+     and add `<BASE_URL>/oauth/callback` as a redirect URI on the Google client.
+
+  Keep it at one replica. SMTP inboxes need Railway's Pro plan; Gmail over OAuth doesn't use SMTP.
+- **Moving an existing database**: stop the old copy for good first, since two running copies can
+  email the same leads twice. Take a backup (below), upload it to the volume under a new name, point
+  `DATABASE_PATH` at it, and keep the same `SECRET_KEY` or the saved inboxes can't be decrypted.
 - **Backups**: the SQLite file is all your data. To take a consistent copy while it runs:
 
   ```bash

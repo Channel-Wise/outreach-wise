@@ -46,6 +46,8 @@ class Config:
     microsoft_client_secret: str = ""
     host: str = "127.0.0.1"
     port: int = 8000
+    # Header in which a trusted reverse proxy passes the visitor's IP (Railway: X-Real-IP).
+    client_ip_header: str = ""
     run_worker: bool = True
     worker_tick_seconds: int = 15
     # Optional AI personalization keys. When set, they win over the keys saved in Settings.
@@ -125,6 +127,7 @@ def load_config(env: dict | None = None) -> Config:
         microsoft_client_secret=env.get("MICROSOFT_CLIENT_SECRET", "").strip(),
         host=env.get("HOST", "127.0.0.1"),
         port=int(env.get("PORT", "8000")),
+        client_ip_header=env.get("CLIENT_IP_HEADER", "").strip(),
         run_worker=_bool(env.get("RUN_WORKER", "true")),
         worker_tick_seconds=int(env.get("WORKER_TICK_SECONDS", "15")),
         anthropic_api_key=env.get("ANTHROPIC_API_KEY", "").strip(),
