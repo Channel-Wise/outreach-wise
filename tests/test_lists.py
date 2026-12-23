@@ -215,3 +215,32 @@ def test_list_pages(client, conn):
     assert not conn.execute("SELECT 1 FROM lead_lists WHERE id = ?", (list_id,)).fetchone()
     assert conn.execute("SELECT 1 FROM leads WHERE email = 'mehmet@example.com'").fetchone()  # leads stay
     assert conn.execute("SELECT list_id FROM campaigns WHERE id = 1").fetchone()[0] is None
+
+
+def test_deleting_a_list_with_its_leads(client, conn, account):
+    add_leads(conn, 4)
+    target, _ = lists.create(conn, "Test")
+    other, _ = lists.create(conn, "Other")
+    lists.add_members(conn, target, [1, 2, 3])
+    lists.add_members(conn, other, [2, 4])
+    campaign_id = campaigns.create(conn, "Test campaign")
+    step = campaigns.steps_with_variants(conn, campaign_id)[0]
+    conn.execute(
+        "INSERT INTO enrollments (campaign_id, lead_id, next_send_at, created_at, updated_at)"
+        " VALUES (?, 3, ?, ?, ?)",
+        (campaign_id, *[db.iso(db.now())] * 3),
+    )
+    conn.execute(
+        "INSERT INTO messages (enrollment_id, campaign_id, lead_id, step_id, variant_id, account_id, mode, status,"
+        " to_email, subject, body, created_at) VALUES (1, ?, 3, ?, ?, ?, 'live', 'sent', 'lead3@leads.io', '', '', ?)",
+        (campaign_id, step["id"], step["variants"][0]["id"], account["id"], db.iso(db.now())),
+    )
+    conn.commit()
+    page = client.get(f"/lists/{target}").get_data(as_text=True)
+    assert 'name="leads" value="delete"' in page and "the 2 leads in no other list" in page
+
+    client.post(f"/lists/{target}/delete", data={"csrf": client.csrf, "leads": "delete"})
+    assert lists.get(conn, target) is None and members(conn, other) == {"lead2@leads.io", "lead4@leads.io"}
+    # Lead 1 goes; 2 is in another list, 3 got a real email and 4 was never in the list.
+    assert [r[0] for r in conn.execute("SELECT id FROM leads ORDER BY id")] == [2, 3, 4]
+    assert "Kept 1 that already got a real email" in client.get("/lists").get_data(as_text=True)

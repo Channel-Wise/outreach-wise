@@ -100,6 +100,43 @@ def delete(conn: sqlite3.Connection, list_id: int) -> None:
     conn.execute("DELETE FROM lead_lists WHERE id = ?", (list_id,))
 
 
+def only_in(conn: sqlite3.Connection, list_id: int) -> list[int]:
+    """Ids of the leads that are in this list and in no other."""
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT lead_id FROM lead_list_members m WHERE list_id = ? AND NOT EXISTS"
+            " (SELECT 1 FROM lead_list_members o WHERE o.lead_id = m.lead_id AND o.list_id <> m.list_id)"
+            " ORDER BY lead_id",
+            (list_id,),
+        )
+    ]
+
+
+def delete_leads(conn: sqlite3.Connection, lead_ids: list[int]) -> tuple[int, list[str]]:
+    """Delete leads with their enrollments, dry-run messages and AI fields. Leads that already
+    got a real email are kept (deleting them would let a re-sync email them again as new).
+    Returns (deleted count, emails kept)."""
+    deleted, kept = 0, []
+    for lead_id in lead_ids:
+        row = conn.execute("SELECT id, email FROM leads WHERE id = ?", (lead_id,)).fetchone()
+        if not row:
+            continue
+        real = conn.execute(
+            "SELECT 1 FROM messages WHERE lead_id = ? AND mode = 'live' AND status IN ('sent', 'sending')",
+            (lead_id,),
+        ).fetchone()
+        if real:
+            kept.append(row["email"])
+            continue
+        conn.execute("DELETE FROM messages WHERE lead_id = ?", (lead_id,))
+        conn.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
+        deleted += 1
+    if deleted:
+        db.log_event(conn, "leads", f"Deleted {deleted} lead{'s' if deleted != 1 else ''}")
+    return deleted, kept
+
+
 def add_members(conn: sqlite3.Connection, list_id: int, lead_ids: list[int]) -> int:
     stamp = db.iso(db.now())
     before = conn.total_changes

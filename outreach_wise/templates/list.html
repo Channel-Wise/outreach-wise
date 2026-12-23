@@ -79,8 +79,12 @@ ayse@example.com,Ayşe,https://www.youtube.com/@ayse</pre>
 
     <form class="card" method="post" action="{{ url_for('lead_list_delete', list_id=row.id) }}" data-ok="Delete list"
       data-confirm="Delete the list {{ row.name }}? Its leads stay in Leads (and in any other list); campaigns that used it go back to all leads.">{{ csrf() }}
-      <div class="card-head"><div><h2>Delete list</h2><p>Only the list goes; its leads stay.</p></div></div>
-      <button class="btn ghost danger-text">Delete list</button>
+      <div class="card-head"><div><h2>Delete list</h2><p>Delete only the list and keep its leads, or delete the leads too. Leads in another list, or that already got a real email, are always kept.</p></div></div>
+      <div class="row">
+        <button class="btn ghost danger-text">Delete list only</button>
+        {% if deletable %}<button class="btn ghost danger-text" name="leads" value="delete" data-ok="Delete list and leads"
+          data-confirm="Delete the list {{ row.name }} and the {{ '{:,}'.format(deletable) }} lead{{ 's' if deletable != 1 }} in no other list? Their campaign history, dry-run emails and AI fields go with them, and this can't be undone. Leads that already got a real email are kept.">Delete list and its leads</button>{% endif %}
+      </div>
     </form>
   </div>
 </div>

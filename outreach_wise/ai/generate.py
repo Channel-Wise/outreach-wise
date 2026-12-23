@@ -21,6 +21,7 @@ Rules that always apply:
   numbers, names, titles, dates or product features.
 - If you are unsure about something, leave it out and tell the reviewer in notes_for_reviewer
   what to verify (for example: "the hook describes the video from its description only").
+  Write one short note per line, each starting with "- ".
 - evidence: one entry per factual claim you made, with where it came from (video title and
   date, About text, page section).
 - If the lead should not be contacted under the playbook's rules, or there isn't enough real

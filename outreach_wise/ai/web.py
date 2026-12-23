@@ -4,6 +4,7 @@ Registered on the app by web.create_app(); kept apart so the feature stays self-
 """
 
 import json
+import re
 import sqlite3
 from datetime import timedelta
 
@@ -50,6 +51,20 @@ numbers_in_data = true
 
 def _lines(text: str) -> list[str]:
     return [line.strip() for line in text.replace(",", "\n").splitlines() if line.strip()]
+
+
+def note_items(text: str | None) -> list[str]:
+    """The AI's note as separate items: one per bullet, or per line when it wrote no bullets."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    bullet = re.compile(r"(?:[-*•]|\d{1,2}[.)])\s+")
+    bulleted = any(bullet.match(line) for line in lines)
+    items: list[str] = []
+    for line in lines:
+        if items and bulleted and not bullet.match(line):
+            items[-1] += " " + line  # a bullet that continues on the next line
+        else:
+            items.append(bullet.sub("", line, count=1))
+    return items
 
 
 def _int(value, default=None):
@@ -115,6 +130,8 @@ def playbook_from_form(form) -> str:
 
 
 def register(app: Flask, cfg: Config) -> None:
+    app.add_template_filter(note_items)
+
     def conn() -> sqlite3.Connection:
         if "db" not in g:
             g.db = db.connect(cfg.database_path)
