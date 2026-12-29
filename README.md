@@ -122,7 +122,7 @@ and its next free slot.
 | Feature | What it does |
 |---|---|
 | 📄 **Google Sheets sync** | On a schedule and on demand. Every column becomes a template variable, with or without a header row. Leads are deduplicated by email and their status is tracked (new → contacted → replied / bounced / unsubscribed). |
-| 📨 **Several inboxes** | Gmail / Google Workspace (Gmail API), Microsoft 365 / Outlook.com (OAuth) and any SMTP/IMAP mailbox. New leads are spread across inboxes, and a lead's follow-ups always come from the same inbox, in the same thread. |
+| 📨 **Several inboxes** | Gmail / Google Workspace (Gmail API), Microsoft 365 / Outlook.com (OAuth) and any SMTP/IMAP mailbox. New leads are spread across all inboxes or only the ones you choose per campaign, and a lead's follow-ups always come from the same inbox, in the same thread. |
 | 🔀 **Sequence canvas & A/B tests** | Multi-step sequences on a pan-and-zoom canvas with live counts. Variants on any step with editable splits and a significance test on reply rate, and per-variant follow-ups (A's leads get A's follow-up). The canvas flags leads with no follow-up and follow-ups nobody reaches. |
 | 🕘 **Scheduling** | Sending window, days, timezone and an optional start time. Sends are spread evenly across the window. |
 | 🛑 **Automatic stops** | Replies, bounces and unsubscribes (link, one-click header or an "unsubscribe" reply, in English or Turkish) end the sequence and update the suppression list. **Check inbox now** looks for them right away. |
