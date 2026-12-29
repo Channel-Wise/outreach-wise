@@ -137,13 +137,18 @@ def _dry_run_batch(conn: sqlite3.Connection, cfg: Config, moment: datetime, sett
 def due_enrollments(
     conn: sqlite3.Connection, moment: datetime, mode: str, account_id: int | None, limit: int = 25
 ) -> list[sqlite3.Row]:
-    """Due enrollments, follow-ups first. A follow-up always goes out from the inbox that sent step 1."""
+    """Due enrollments, follow-ups first. A follow-up always goes out from the inbox that sent step 1;
+    a new lead only from an inbox its campaign may use."""
     return conn.execute(
         """
         SELECT e.* FROM enrollments e JOIN campaigns c ON c.id = e.campaign_id
         WHERE e.status = 'active' AND c.status = 'active' AND c.mode = :mode
           AND e.next_send_at <= :now AND (c.start_at IS NULL OR c.start_at <= :now)
-          AND (:account_id IS NULL OR e.account_id IS NULL OR e.account_id = :account_id)
+          AND (:account_id IS NULL OR e.account_id = :account_id OR (e.account_id IS NULL AND (
+            c.all_inboxes = 1 OR EXISTS (
+              SELECT 1 FROM campaign_accounts ca WHERE ca.campaign_id = c.id AND ca.account_id = :account_id
+            )
+          )))
         ORDER BY e.next_step > 1 DESC, e.next_send_at, e.id
         LIMIT :limit
         """,
@@ -158,7 +163,7 @@ def upcoming(conn: sqlite3.Connection, moment: datetime, settings: dict, limit: 
         dict(row)
         for row in conn.execute(
             """
-            SELECT e.*, l.email, c.name AS campaign_name, c.mode, c.start_at, a.email AS account_email
+            SELECT e.*, l.email, c.name AS campaign_name, c.mode, c.start_at, c.all_inboxes, a.email AS account_email
             FROM enrollments e
             JOIN campaigns c ON c.id = e.campaign_id
             JOIN leads l ON l.id = e.lead_id
@@ -200,13 +205,18 @@ def upcoming(conn: sqlite3.Connection, moment: datetime, settings: dict, limit: 
             }
         )
 
+    chosen = {tuple(r) for r in conn.execute("SELECT campaign_id, account_id FROM campaign_accounts")}
+
+    def may_send(row: dict, account_id: int) -> bool:
+        if row["account_id"]:
+            return row["account_id"] == account_id
+        return bool(row["all_inboxes"]) or (row["campaign_id"], account_id) in chosen
+
     for row in rows:
         row["eta"] = None
         if row["mode"] != "live" or not open_now:
             continue
-        candidates = [
-            i for i in inboxes if i["enabled"] and i["quota"] > 0 and row["account_id"] in (None, i["id"])
-        ]
+        candidates = [i for i in inboxes if i["enabled"] and i["quota"] > 0 and may_send(row, i["id"])]
         if not candidates:
             continue
         inbox = min(candidates, key=lambda i: max(i["slot"], row["due"]))

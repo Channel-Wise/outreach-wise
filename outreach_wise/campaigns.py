@@ -278,6 +278,53 @@ def delete(conn: sqlite3.Connection, campaign_id: int) -> str | None:
     return None
 
 
+# --- sending inboxes ------------------------------------------------------------------------
+
+
+def inboxes(conn: sqlite3.Connection, campaign_id: int) -> dict:
+    """The campaign's inbox choice: `all` or a selection. `accounts` lists every inbox with a
+    `chosen` flag; `usable` are the ones that can take new leads right now."""
+    use_all = bool(get(conn, campaign_id)["all_inboxes"])
+    accounts = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT a.id, a.email, a.enabled, a.daily_limit, EXISTS (SELECT 1 FROM campaign_accounts ca"
+            " WHERE ca.campaign_id = ? AND ca.account_id = a.id) AS chosen FROM accounts a ORDER BY a.id",
+            (campaign_id,),
+        )
+    ]
+    return {
+        "all": use_all,
+        "accounts": accounts,
+        "usable": [a for a in accounts if a["enabled"] and (use_all or a["chosen"])],
+    }
+
+
+def set_inboxes(
+    conn: sqlite3.Connection, campaign_id: int, use_all: bool, account_ids: list[int]
+) -> str | None:
+    """Choose which inboxes take the campaign's new leads. Follow-ups of leads already contacted
+    stay with the inbox that wrote to them. Returns an error for the user, or None."""
+    before = inboxes(conn, campaign_id)
+    picked = [] if use_all else [a for a in before["accounts"] if a["id"] in account_ids]
+    if not use_all and not picked:
+        return "Choose at least one inbox, or use all inboxes."
+    if use_all == before["all"] and [a["id"] for a in picked] == [
+        a["id"] for a in before["accounts"] if a["chosen"]
+    ]:
+        return None
+    conn.execute("UPDATE campaigns SET all_inboxes = ? WHERE id = ?", (int(use_all), campaign_id))
+    conn.execute("DELETE FROM campaign_accounts WHERE campaign_id = ?", (campaign_id,))
+    conn.executemany(
+        "INSERT INTO campaign_accounts (campaign_id, account_id) VALUES (?, ?)",
+        [(campaign_id, a["id"]) for a in picked],
+    )
+    names = "all inboxes" if use_all else ", ".join(a["email"] for a in picked)
+    name = get(conn, campaign_id)["name"]
+    db.log_event(conn, "campaign", f'Campaign "{name}" now sends from {names}', campaign_id=campaign_id)
+    return None
+
+
 # --- enrollment -----------------------------------------------------------------------------
 
 _ELIGIBLE = """
@@ -707,6 +754,8 @@ def go_live_blockers(conn: sqlite3.Connection, campaign_id: int) -> list[str]:
     blockers = []
     if not conn.execute("SELECT 1 FROM accounts WHERE enabled = 1").fetchone():
         blockers.append("Connect at least one inbox in Settings.")
+    elif not inboxes(conn, campaign_id)["usable"]:
+        blockers.append("None of the inboxes chosen for this campaign can send. Choose another one.")
     first = conn.execute(
         "SELECT v.subject FROM variants v JOIN steps s ON s.id = v.step_id"
         " WHERE s.campaign_id = ? AND s.position = 1 AND v.active = 1",
