@@ -92,6 +92,38 @@ data-theme="{{ theme or 'dark' }}" data-mode="{{ 'light' if theme == 'light' els
 {% if campaign.mode == "live" %}<span class="badge live">Live</span>{% else %}<span class="badge accent">Dry run</span>{% endif %}
 {%- endmacro %}
 
+{# Which inboxes a campaign sends from. The summary line is filled in by app.js. #}
+{% macro inbox_picker(inboxes) -%}
+<fieldset class="field inbox-picker">
+  <legend>Send from</legend>
+  {% if inboxes.accounts %}
+  <div class="inbox-box">
+    <label class="scope-row">
+      <input type="radio" name="inboxes" value="all" {{ 'checked' if inboxes.all }}>
+      <span><strong>All inboxes</strong><span class="sub">Includes ones you connect later</span></span>
+    </label>
+    <label class="scope-row">
+      <input type="radio" name="inboxes" value="chosen" {{ 'checked' if not inboxes.all }}>
+      <span><strong>Only chosen inboxes</strong><span class="sub">New inboxes are not added</span></span>
+    </label>
+    <div class="inbox-list" role="group" aria-label="Inboxes to send from">
+      {% for a in inboxes.accounts %}
+      <label class="inbox-row" title="{{ a.email }}">
+        <input type="checkbox" name="account_id" value="{{ a.id }}" data-limit="{{ a.daily_limit }}" data-enabled="{{ a.enabled }}" {{ 'checked' if a.chosen }}>
+        <span class="inbox-email">{{ a.email.partition("@")[0] }}<wbr>@{{ a.email.partition("@")[2] }}</span>
+        <span class="inbox-meta">{% if not a.enabled %}{{ badge("paused") }}{% endif %}<span>{{ a.daily_limit }}/day</span></span>
+      </label>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="inbox-summary" aria-live="polite" hidden></p>
+  <div class="hint">Follow-ups always come from the inbox that first wrote to the lead. Daily limits are shared with your other campaigns.</div>
+  {% else %}
+  <div class="inbox-box inbox-empty">No inbox connected yet. <a href="{{ url_for('settings_page') }}#inboxes">Connect an inbox</a></div>
+  {% endif %}
+</fieldset>
+{%- endmacro %}
+
 {% macro pager(page, pages, endpoint) -%}
 {% if pages > 1 %}
 <div class="pager">

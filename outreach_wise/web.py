@@ -570,6 +570,7 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             picker=picker,
             picker_cols=tables.picker(c, "#picker-table", picker["columns"], PICKER_BUILTIN_COLUMNS),
             all_lists=lists.all_lists(c),
+            inboxes=campaigns.inboxes(c, campaign_id),
             enrolled=enrolled,
             enrolled_cols=tables.picker(c, "#enrolled-table", tables.fields_of(enrolled), enrolled_builtins),
             stop_reasons=c.execute(
@@ -584,6 +585,22 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
                 (campaign_id, row["mode"]),
             ).fetchall(),
         )
+
+    def save_inboxes(campaign_id: int) -> str | None:
+        """Save the inbox picker, if the submitted form has one. Returns an error or None."""
+        if "inboxes" not in request.form:
+            return None
+        ids = [int(i) for i in request.form.getlist("account_id") if i.isdigit()]
+        return campaigns.set_inboxes(conn(), campaign_id, request.form["inboxes"] == "all", ids)
+
+    @app.post("/campaigns/<int:campaign_id>/inboxes")
+    def campaign_inboxes(campaign_id: int):
+        load_campaign(campaign_id)
+        error = save_inboxes(campaign_id)
+        if not error:
+            conn().commit()
+        flash(error or "Inboxes saved.", "error" if error else "success")
+        return redirect(url_for("campaign_preview", campaign_id=campaign_id))
 
     @app.post("/campaigns/<int:campaign_id>/settings")
     def campaign_settings(campaign_id: int):
@@ -601,6 +618,10 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         list_id = _optional_id(request.form.get("list_id"))
         if list_id and not lists.get(c, list_id):
             list_id = None
+        error = save_inboxes(campaign_id)
+        if error:
+            flash(error, "error")
+            return redirect(url_for("campaign", campaign_id=campaign_id) + "#settings")
         c.execute(
             "UPDATE campaigns SET name = COALESCE(NULLIF(?, ''), name), auto_enroll = ?, start_at = ?, list_id = ?"
             " WHERE id = ?",
@@ -859,7 +880,7 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
             campaign=row,
             preview=campaigns.preview(c, cfg, campaign_id, settings["footer"]),
             blockers=campaigns.go_live_blockers(c, campaign_id),
-            accounts=c.execute("SELECT * FROM accounts WHERE enabled = 1 ORDER BY id").fetchall(),
+            inboxes=campaigns.inboxes(c, campaign_id),
             dry_run_sent=c.execute(
                 "SELECT COUNT(*) FROM messages WHERE campaign_id = ? AND mode = 'dry_run'", (campaign_id,)
             ).fetchone()[0],
@@ -871,8 +892,11 @@ def create_app(cfg: Config, google: Google | None = None) -> Flask:
         row = load_campaign(campaign_id)
         if row["mode"] == "live":
             return redirect(url_for("campaign", campaign_id=campaign_id))
-        blockers = campaigns.go_live_blockers(c, campaign_id)
+        # The picker is part of this form, so what was on screen is what gets approved.
+        error = save_inboxes(campaign_id)
+        blockers = [error] if error else campaigns.go_live_blockers(c, campaign_id)
         if blockers:
+            c.rollback()
             flash(blockers[0], "error")
             return redirect(url_for("campaign_preview", campaign_id=campaign_id))
         if (

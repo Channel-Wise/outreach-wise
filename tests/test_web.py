@@ -342,3 +342,52 @@ def test_theme_setting_applies_to_every_page(client, conn):
     assert 'data-theme="system" data-mode="dark"' in page and "prefers-color-scheme: light" in page
     client.post("/settings", data={"csrf": token, "section": "appearance", "theme": "neon"})
     assert db.get_settings(conn)["theme"] == "system"  # unknown values are refused
+
+
+def test_inboxes_are_chosen_when_going_live_and_in_campaign_settings(client, conn, account):
+    second = conn.execute(
+        "INSERT INTO accounts (email, refresh_token, daily_limit, created_at) VALUES ('second@sender.io', '', 40, ?)",
+        (db.iso(db.now()),),
+    ).lastrowid
+    make_campaign(conn)
+    token = login(client)
+    page = client.get("/campaigns/1/preview").get_data(as_text=True)
+    assert "Send from" in page and "second@sender.io" in page
+
+    approve = {"csrf": token, "approve": "yes", "confirm_name": "Test campaign"}
+    client.post("/campaigns/1/go-live", data={**approve, "inboxes": "chosen"})  # nothing ticked
+    assert campaigns.get(conn, 1)["mode"] == "dry_run"
+    client.post("/campaigns/1/go-live", data={**approve, "inboxes": "chosen", "account_id": second})
+    assert campaigns.get(conn, 1)["mode"] == "live"
+    assert [a["id"] for a in campaigns.inboxes(conn, 1)["usable"]] == [second]
+
+    settings = {"csrf": token, "name": "Renamed"}
+    client.post("/campaigns/1/settings", data=settings)  # a form without the picker changes nothing
+    assert [a["id"] for a in campaigns.inboxes(conn, 1)["usable"]] == [second]
+    client.post("/campaigns/1/settings", data={**settings, "inboxes": "all"})
+    assert campaigns.inboxes(conn, 1)["all"]
+
+
+def test_paused_chosen_inbox_blocks_going_live_until_another_is_saved(client, conn, account):
+    second = conn.execute(
+        "INSERT INTO accounts (email, refresh_token, enabled, daily_limit, created_at)"
+        " VALUES ('second@sender.io', '', 0, 40, ?)",
+        (db.iso(db.now()),),
+    ).lastrowid
+    make_campaign(conn)
+    campaigns.set_inboxes(conn, 1, False, [second])
+    conn.commit()
+    token = login(client)
+    page = client.get("/campaigns/1/preview").get_data(as_text=True)
+    assert "Save inboxes" in page and "Approve &amp; go live" not in page
+    client.post(
+        "/campaigns/1/inboxes", data={"csrf": token, "inboxes": "chosen", "account_id": account["id"]}
+    )
+    assert "Approve &amp; go live" in client.get("/campaigns/1/preview").get_data(as_text=True)
+
+
+def test_inbox_picker_without_inboxes_points_to_settings(client, conn):
+    make_campaign(conn)
+    login(client)
+    page = client.get("/campaigns/1").get_data(as_text=True)
+    assert "Connect an inbox" in page and 'name="inboxes"' not in page

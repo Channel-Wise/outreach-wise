@@ -348,6 +348,44 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible {
 }
 .check { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; cursor: pointer; }
 .check input { margin-top: 3px; accent-color: var(--accent-text); }
+/* Inbox picker: two scopes in one box; the second opens its list of inboxes in place. The box
+   sits in cards of very different widths, so it adapts to its own width, not the screen's. */
+.inbox-picker { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
+.inbox-picker legend { padding: 0; font-weight: 500; font-size: 13px; margin-bottom: 5px; }
+.inbox-box { container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.scope-row, .inbox-row { margin: 0; cursor: pointer; transition: background-color 0.15s ease; }
+.scope-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; }
+.scope-row + .scope-row { border-top: 1px solid var(--border-faint); }
+.scope-row input, .inbox-row input { flex: none; margin: 2px 0 0; accent-color: var(--accent-text); }
+.scope-row strong { display: block; font-weight: 500; }
+.scope-row .sub { display: block; font-weight: 400; color: var(--muted); }
+.scope-row:hover, .inbox-row:hover { background: var(--surface-2); }
+.scope-row:has(input:checked) { background: var(--accent-soft); }
+.scope-row:has(input:checked) .sub { color: var(--text-2); }
+.scope-row:has(input:checked):hover { background: var(--accent-soft-hover); }
+.scope-row:has(input:focus-visible), .inbox-row:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -2px; border-radius: var(--radius-sm); }
+.scope-row input:focus, .inbox-row input:focus { outline: none; }
+.inbox-list { border-top: 1px solid var(--border-faint); max-height: 288px; overflow-y: auto; }
+.inbox-picker:has(input[value=all]:checked) .inbox-list { display: none; }
+.inbox-picker.touched .inbox-list { animation: inbox-list-in 0.2s var(--ease-out); }
+.inbox-picker.touched .inbox-row input:checked { animation: check-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.inbox-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-items: start; padding: 8px 12px; font-weight: 400; }
+.inbox-row + .inbox-row { border-top: 1px solid var(--border-faint); }
+.inbox-email { overflow-wrap: anywhere; }
+.inbox-meta { grid-column: 2; display: flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@container (min-width: 340px) {
+  .inbox-row { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-height: 40px; }
+  .inbox-row input { margin-top: 0; }
+  .inbox-meta { grid-column: 3; }
+}
+.inbox-summary { margin: 8px 0 0; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.inbox-summary.bad { color: var(--bad); }
+.inbox-summary.warn { color: var(--warn); }
+.inbox-empty { padding: 12px; font-size: 13px; color: var(--muted); }
+@keyframes inbox-list-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .inbox-picker.touched .inbox-list, .inbox-picker.touched .inbox-row input:checked { animation: none; }
+}
 .days { display: flex; gap: 6px; flex-wrap: wrap; }
 .days label { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 5px 10px; border: 1px solid var(--border-strong); border-radius: 99px; font-weight: 500; cursor: pointer; }
 .days input { accent-color: var(--accent); margin: 0; }
