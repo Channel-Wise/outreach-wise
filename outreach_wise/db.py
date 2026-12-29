@@ -341,6 +341,17 @@ MIGRATIONS = [
     CREATE INDEX lead_list_members_lead ON lead_list_members(lead_id);
     ALTER TABLE campaigns ADD COLUMN list_id INTEGER REFERENCES lead_lists(id) ON DELETE SET NULL;
     """,
+    """
+    -- Which inboxes a campaign gives new leads to: every enabled one (all_inboxes = 1), or only
+    -- those in campaign_accounts. The flag is explicit so that removing the last chosen inbox
+    -- holds the campaign instead of silently widening it to every inbox.
+    ALTER TABLE campaigns ADD COLUMN all_inboxes INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE campaign_accounts (
+        campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        PRIMARY KEY (campaign_id, account_id)
+    );
+    """,
 ]
 
 DEFAULT_SETTINGS = {

@@ -9,7 +9,7 @@
 <div class="stack">
   <section class="card" id="inboxes">
     <div class="card-head">
-      <div><h2>Inboxes</h2><p>Mailboxes that send: Google accounts, or any provider over SMTP/IMAP. New leads are spread across inboxes; a lead's follow-ups always come from the same inbox and thread.</p></div>
+      <div><h2>Inboxes</h2><p>Mailboxes that send: Google accounts, or any provider over SMTP/IMAP. New leads are spread across inboxes unless a campaign is limited to some of them; a lead's follow-ups always come from the same inbox and thread.</p></div>
       {% if cfg.google_configured %}<a class="btn primary" href="{{ url_for('account_connect') }}">{{ icon("plus") }}Connect Google account</a>{% endif %}
       {% if cfg.microsoft_configured %}<a class="btn" href="{{ url_for('microsoft_connect') }}">{{ icon("plus") }}Connect Microsoft 365</a>{% endif %}
     </div>

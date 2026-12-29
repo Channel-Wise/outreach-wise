@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, mode_badge, csrf with context %}
+{% from "_macros.html" import icon, badge, mode_badge, csrf, inbox_picker with context %}
 {% block title %}Preview · {{ campaign.name }}{% endblock %}
 
 {% macro mail(render) -%}
@@ -82,7 +82,7 @@
       <div class="card-head"><h2>How it will send</h2></div>
       <table class="table"><tbody>
         <tr><td class="muted nowrap">Enrolled leads</td><td class="num">{{ preview.enrolled }}</td></tr>
-        <tr><td class="muted nowrap">Inboxes</td><td>{% for a in accounts %}<div>{{ a.email }} <span class="muted">· {{ a.daily_limit }}/day</span></div>{% else %}<span style="color:var(--bad)">none connected</span>{% endfor %}</td></tr>
+        {% if not dry %}<tr><td class="muted nowrap">Inboxes</td><td>{% for a in inboxes.usable %}<div>{{ a.email }} <span class="muted">· {{ a.daily_limit }}/day</span></div>{% else %}<span style="color:var(--bad)">none available</span>{% endfor %}</td></tr>{% endif %}
         <tr><td class="muted nowrap">Window</td><td>{{ settings.window_start }}–{{ settings.window_end }} {{ settings.timezone }}<br><span class="muted">{{ settings.send_days | days }}</span></td></tr>
         <tr><td class="muted nowrap">Auto-enroll</td><td>{{ "On — new sheet leads join automatically" if campaign.auto_enroll else "Off" }}</td></tr>
         {% if dry %}<tr><td class="muted nowrap">Dry-run emails</td><td class="num">{{ dry_run_sent }}</td></tr>{% endif %}
@@ -94,8 +94,11 @@
       <div class="card-head"><div><h2>Approve live sending</h2><p>Real emails, from your real inboxes.</p></div></div>
       {% if blockers %}
         {% for b in blockers %}<div class="flash error">{{ icon("alert") }}<span>{{ b }}</span></div>{% endfor %}
+        {% if inboxes.accounts %}{{ inbox_picker(inboxes) }}
+        <button class="btn" formaction="{{ url_for('campaign_inboxes', campaign_id=campaign.id) }}">Save inboxes</button>{% endif %}
       {% else %}
         <p class="small secondary">Going live discards the dry-run history and restarts the sequence for all enrolled leads. Replies, bounces and unsubscribes always stop a lead.</p>
+        {{ inbox_picker(inboxes) }}
         <div class="field"><label class="check"><input type="checkbox" name="approve" value="yes" required> I reviewed these emails and approve sending them to {{ preview.enrolled }} enrolled lead{{ 's' if preview.enrolled != 1 }}{{ " and future auto-enrolled leads" if campaign.auto_enroll }}.</label></div>
         <div class="field"><label for="confirm_name">Type the campaign name to confirm</label><input id="confirm_name" type="text" name="confirm_name" autocomplete="off" required placeholder="{{ campaign.name }}"></div>
         <button class="btn danger block">{{ icon("mail") }}Approve &amp; go live</button>

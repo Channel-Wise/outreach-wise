@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, mode_badge, csrf with context %}
+{% from "_macros.html" import icon, badge, mode_badge, csrf, inbox_picker with context %}
 {% from "_tables.html" import column_picker, column_picker_form, th with context %}
 {% block title %}{{ campaign.name }}{% endblock %}
 {% block content %}
@@ -30,6 +30,9 @@
 <div class="banner dry">{{ icon("info") }}<span class="grow"><strong>Dry run.</strong> The whole pipeline runs on schedule (window, limits, A/B split, follow-ups, stop rules) but no email leaves. When it looks right, approve it on the preview page; dry-run history is then discarded and the sequence restarts for real.</span></div>
 {% else %}
 <div class="banner live">{{ icon("mail") }}<span class="grow"><strong>Live</strong> since {{ campaign.approved_at | local }}. Real emails go out within your sending window and daily limits.</span></div>
+{% endif %}
+{% if not dry and not inboxes.usable %}
+<div class="banner warn">{{ icon("alert") }}<span class="grow"><strong>No inbox can take new leads.</strong> {{ "Every inbox is paused or removed." if inboxes.all else "The inboxes chosen for this campaign are paused or removed." }} First emails wait until you choose another under Settings on this page, or turn one on in <a href="{{ url_for('settings_page') }}#inboxes">Settings → Inboxes</a>.</span></div>
 {% endif %}
 
 {% set ai = ai_campaign(campaign) %}
@@ -380,6 +383,7 @@
         <input id="start_at" type="datetime-local" name="start_at" value="{{ start_local }}">
         <div class="hint">Optional. In {{ settings.timezone }}. Sends still follow the sending window.</div>
       </div>
+      {{ inbox_picker(inboxes) }}
       <button class="btn">Save settings</button>
     </form>
     {% if ai.enabled %}

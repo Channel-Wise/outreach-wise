@@ -4,6 +4,7 @@ from conftest import SENDER, add_leads, make_campaign
 
 from outreach_wise import campaigns, db, sender
 from outreach_wise.google import AuthError, GoogleError, SendStateUnknown
+from outreach_wise.security import encrypt
 
 
 def statuses(conn, table, column="status"):
@@ -222,3 +223,73 @@ def test_queue_estimates_follow_pacing_and_daily_limit(conn, cfg, google, accoun
     etas = [row["eta"] for row in q["rows"]]
     assert etas[0] == db.now() and etas[0] < etas[1] < etas[2]
     assert etas[3] is None  # over today's limit of 3
+
+
+# --- choosing a campaign's inboxes ----------------------------------------------------------
+
+
+def add_inbox(conn, cfg, email):
+    cur = conn.execute(
+        "INSERT INTO accounts (email, refresh_token, daily_limit, created_at) VALUES (?, ?, 40, ?)",
+        (email, encrypt(cfg.secret_key, "refresh-token"), db.iso(db.now())),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def send_all(conn, cfg, google, clock, ticks=6):
+    for _ in range(ticks):
+        sender.run_send_cycle(conn, cfg, google)
+        clock.advance(hours=1)
+
+
+def senders(google):
+    return {m["mime"]["From"].split("<")[-1].strip(">") for m in google.sent}
+
+
+def test_campaign_uses_every_inbox_by_default(conn, cfg, google, account, clock):
+    add_inbox(conn, cfg, "second@sender.io")
+    make_campaign(conn, live=True, leads=4)
+    send_all(conn, cfg, google, clock)
+    assert senders(google) == {account["email"], "second@sender.io"}
+
+
+def test_campaign_sends_only_from_its_chosen_inboxes(conn, cfg, google, account, clock):
+    second = add_inbox(conn, cfg, "second@sender.io")
+    campaign_id = make_campaign(conn, live=True, leads=4)
+    assert campaigns.set_inboxes(conn, campaign_id, False, [second]) is None
+    queue = sender.upcoming(conn, db.now(), db.get_settings(conn))
+    assert {i["email"]: i["limit"] - i["quota"] for i in queue["inboxes"]} == {
+        account["email"]: 0,
+        "second@sender.io": 4,
+    }
+    send_all(conn, cfg, google, clock)
+    assert len(google.sent) == 4 and senders(google) == {"second@sender.io"}
+
+
+def test_deselected_inbox_still_sends_its_follow_ups(conn, cfg, google, account, clock):
+    second = add_inbox(conn, cfg, "second@sender.io")
+    campaign_id = make_campaign(conn, live=True, leads=1, delay_days=1)
+    campaigns.set_inboxes(conn, campaign_id, False, [account["id"]])
+    sender.run_send_cycle(conn, cfg, google)
+    campaigns.set_inboxes(conn, campaign_id, False, [second])
+    clock.advance(days=1, hours=1)
+    sender.run_send_cycle(conn, cfg, google)
+    assert len(google.sent) == 2 and senders(google) == {account["email"]}
+
+
+def test_removing_the_only_chosen_inbox_never_falls_back_to_others(conn, cfg, google, account, clock):
+    second = add_inbox(conn, cfg, "second@sender.io")
+    campaign_id = make_campaign(conn, live=True, leads=2)
+    campaigns.set_inboxes(conn, campaign_id, False, [second])
+    conn.execute("DELETE FROM accounts WHERE id = ?", (second,))
+    conn.commit()
+    send_all(conn, cfg, google, clock)
+    assert google.sent == []
+    assert any("chosen" in b for b in campaigns.go_live_blockers(conn, campaign_id))
+
+
+def test_choosing_no_inbox_is_refused(conn, cfg, account):
+    campaign_id = make_campaign(conn)
+    assert campaigns.set_inboxes(conn, campaign_id, False, [999])
+    assert campaigns.inboxes(conn, campaign_id)["all"]

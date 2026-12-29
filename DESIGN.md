@@ -119,6 +119,7 @@ Short and functional. Motion shows *where something came from*, never just decor
 | Content appearing (e.g. a column shown) | ~200ms | ease-out, opacity only |
 | Table rows entering (page load, after a sort) | 320ms, 14ms stagger on the first 12 rows | `cubic-bezier(0.16, 1, 0.3, 1)`; fade + 6px rise |
 | Row hover / selection background | 150ms | ease |
+| Options opening under a radio (inbox picker) | 200ms | ease-out; fade + 4px drop, only after a click |
 | Checkbox ticked | 220ms | spring `cubic-bezier(0.34, 1.56, 0.64, 1)`, scale to 1.18 and back |
 | Sort arrow turning over | 250ms | ease-out expo |
 | Waiting on the server (re-sort) | 1.2s loop | linear shimmer on the header, rows dimmed to 50% |
@@ -152,6 +153,13 @@ Rules:
 - Errors are shown next to the field and in the flash message, in words, with how to fix them.
 - Focus ring: 2px `--accent` outline with 1px offset on every interactive element, never removed.
   *WCAG 2.4.7 Focus Visible, 2.4.11 Focus Not Obscured.*
+
+- **"All or only some" choices** (the campaign inbox picker, `inbox_picker()` in `_macros.html`):
+  two radio rows in one bordered box, and the second opens its checkbox list inside the same box.
+  The chosen scope gets `--accent-soft`; ticked items only get their checkbox, so the two levels
+  stay distinct. A summary line says what the choice amounts to ("2 of 3 chosen · up to 80/day").
+  Items that can't be used right now stay selectable and carry a badge. *GitHub's "All
+  repositories / Only select repositories"; GOV.UK radios (conditional reveal).*
 
 ### Tables
 *References: Nielsen Norman Group "Data Tables: Four Major User Tasks"; Material data tables;
