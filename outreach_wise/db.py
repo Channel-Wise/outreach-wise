@@ -424,9 +424,10 @@ def migrate(conn: sqlite3.Connection) -> None:
         library.seed(conn)
         conn.commit()
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lead_lists'").fetchone():
-        from . import lists  # noqa: PLC0415 — avoid an import cycle
+        from . import lists, tracking  # noqa: PLC0415 — avoid an import cycle
 
         lists.adopt_existing(conn)
+        tracking.refresh(conn)  # emails sent before the sheet's own columns were kept up to date
         conn.commit()
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'playbooks'").fetchone():
         from .ai import playbooks  # noqa: PLC0415 — avoid an import cycle
