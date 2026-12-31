@@ -15,7 +15,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from zoneinfo import ZoneInfo
 
-from . import campaigns, db, inbox, transports
+from . import campaigns, db, inbox, tracking, transports
 from .config import Config
 from .google import AuthError, Google, GoogleError, SendStateUnknown
 from .rendering import MissingVariable, render, single_line
@@ -559,6 +559,7 @@ def process(
         "UPDATE leads SET status = 'contacted', updated_at = ? WHERE id = ? AND status = 'new'",
         (stamp, lead["id"]),
     )
+    tracking.refresh(conn, lead["id"])
     db.log_event(
         conn,
         "sent",
@@ -592,6 +593,7 @@ def _resolve_existing(conn: sqlite3.Connection, enrollment: sqlite3.Row, step: s
                 "UPDATE leads SET status = 'contacted' WHERE id = ? AND status = 'new'",
                 (enrollment["lead_id"],),
             )
+            tracking.refresh(conn, enrollment["lead_id"])
     else:
         # 'sending' or 'unknown': we can't tell whether it went out.
         conn.execute("UPDATE messages SET status = 'unknown' WHERE id = ?", (existing["id"],))

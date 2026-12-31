@@ -295,6 +295,12 @@ the sheet with the first connected Google inbox (Viewer access is enough).
   skipped and counted.
 - The sheet owns lead **data** and Outreach Wise owns lead **status**. Re-syncing updates fields
   but never resets a lead who replied or unsubscribed, and rows deleted from the sheet are kept.
+- If the sheet has its own tracking columns, `Email sent`, `Second email sent`, `Replied` (TRUE/FALSE),
+  `Status` ("Not contacted", "Email sent", …), `First contacted`, `Last contacted` and `Touches` move
+  forward in Outreach Wise as emails go out and replies come in, and a sync doesn't set them back.
+  The sheet itself is never changed.
+- A lead that those columns mark as contacted counts as contacted: it isn't enrolled as new, and it
+  leaves any campaign that hasn't emailed it yet. You can still add it to a campaign on purpose.
 
 ## Writing campaigns
 
@@ -496,6 +502,7 @@ outreach_wise/
   config.py           environment configuration
   db.py               SQLite schema & migrations, settings, activity log, lease lock
   sheets.py           sheet parsing, header detection, dedupe, upsert
+  tracking.py         keeps a sheet's "Email sent" / "Status" columns up to date
   campaigns.py        sequences, variants, enrollment, stats, A/B, preview, go-live
   sender.py           send cycle: windows, limits, pacing, claiming, MIME, queue, recovery
   inbox.py            reply / bounce / unsubscribe detection

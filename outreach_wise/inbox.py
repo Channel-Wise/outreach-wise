@@ -14,7 +14,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from email.utils import parseaddr
 
-from . import db, transports
+from . import db, tracking, transports
 from .config import Config
 from .google import Google
 from .security import decrypt
@@ -223,6 +223,7 @@ def apply_outcome(
     stamp = db.iso(at)
     if not (lead["status"] == "unsubscribed" and kind == "reply"):
         conn.execute("UPDATE leads SET status = ?, updated_at = ? WHERE id = ?", (status, stamp, lead_id))
+        tracking.refresh(conn, lead_id)
     if enrollment_id:
         # The sequence that got the reply counts it, even if it had already finished.
         conn.execute(
