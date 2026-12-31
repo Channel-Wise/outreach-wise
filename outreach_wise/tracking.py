@@ -1,4 +1,4 @@
-"""Keeps a sheet's own tracking columns and what Outreach Wise did in step.
+"""Keeps a sheet's own tracking columns and what Outreach Wise did in step, both ways.
 
 Many outreach sheets carry columns such as "Email sent" (TRUE/FALSE), "Status" ("Not
 contacted"), "First contacted" or "Touches". They are imported like any other column.
@@ -6,6 +6,8 @@ contacted"), "First contacted" or "Touches". They are imported like any other co
 - Out: refresh() / apply() bring them up to date after a send or a reply. Values only ever move
   forward: a TRUE, a later status or a higher count from the sheet is never undone, and wording
   we don't know is left alone. The sheet itself isn't written to.
+- In: a lead the sheet marks as contacted is a contacted lead (sheet_status(), mark_from_sheet()),
+  whoever wrote the mark, so it never gets a first email from automatic or normal enrollment.
 """
 
 import json
@@ -22,8 +24,13 @@ COLUMNS = (*FLAGS, *DATES, "touches", "status")
 
 # "no" value -> its "yes", keeping the sheet's own style
 _YES = {"FALSE": "TRUE", "False": "True", "false": "true", "NO": "YES", "No": "Yes", "no": "yes", "0": "1"}
+_NOTHING = {"", "false", "no", "n", "0", "-", "none", "never", "n/a"}
 _STATUS_RANK = {"not contacted": 0, "contacted": 1, "email sent": 1, "second email sent": 2, "replied": 3}
 _STATUS_LABEL = {1: "Email sent", 2: "Second email sent", 3: "Replied"}
+_CONTACTED = {
+    *(status for status, rank in _STATUS_RANK.items() if rank),
+    *("clicked link", "followed up", "bounced", "unsubscribed", "meeting booked", "ended"),
+}
 _DATE_FORMATS = ("%d/%m/%Y", "%m/%d/%Y", "%Y-%m-%d", "%d.%m.%Y", "%d-%m-%Y")
 
 
@@ -133,3 +140,51 @@ def refresh(conn: sqlite3.Connection, lead_id: int | None = None) -> None:
                 "UPDATE leads SET fields = ? WHERE id = ?",
                 (json.dumps(new, ensure_ascii=False, sort_keys=True), id_),
             )
+
+
+# --- the columns -> lead status ------------------------------------------------------------------
+
+
+def sheet_status(fields: dict) -> str:
+    """The lead status that the tracking columns imply: new, contacted or replied."""
+
+    def marked(key: str) -> bool:
+        return str(fields.get(key, "")).strip().lower() not in _NOTHING
+
+    status = str(fields.get("status", "")).strip().lower()
+    if marked("replied") or status == "replied":
+        return "replied"
+    if status in _CONTACTED or any(marked(k) for k in ("email_sent", "second_email_sent", *DATES, "touches")):
+        return "contacted"
+    return "new"
+
+
+def mark_from_sheet(conn: sqlite3.Connection) -> int:
+    """New leads whose columns say they were contacted get that status, and
+    leave any sequence that hasn't emailed them yet. A sequence that has keeps going, and so does
+    one that a contacted lead was deliberately added to (that lead isn't new). Returns the count."""
+    stamp = db.iso(db.now())
+    marked = 0
+    left: dict[int, int] = {}
+    for row in conn.execute("SELECT id, fields FROM leads WHERE status = 'new'").fetchall():
+        status = sheet_status(json.loads(row["fields"]))
+        if status == "new":
+            continue
+        conn.execute("UPDATE leads SET status = ?, updated_at = ? WHERE id = ?", (status, stamp, row["id"]))
+        marked += 1
+        # Removed rather than stopped: going live restarts stopped enrollments.
+        for enrollment in conn.execute(
+            "SELECT id, campaign_id FROM enrollments e WHERE lead_id = ? AND NOT EXISTS (SELECT 1 FROM messages m"
+            " WHERE m.enrollment_id = e.id AND m.mode = 'live' AND m.status IN ('sending', 'sent', 'unknown'))",
+            (row["id"],),
+        ).fetchall():
+            conn.execute("DELETE FROM enrollments WHERE id = ?", (enrollment["id"],))
+            left[enrollment["campaign_id"]] = left.get(enrollment["campaign_id"], 0) + 1
+    for campaign_id, count in left.items():
+        db.log_event(
+            conn,
+            "enroll",
+            f"Removed {count} lead{'s' if count != 1 else ''} from the campaign: already contacted, says the sheet",
+            campaign_id=campaign_id,
+        )
+    return marked

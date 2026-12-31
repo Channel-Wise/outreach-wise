@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import make_campaign
 
-from outreach_wise import db, inbox, sender, sheets, tracking
+from outreach_wise import campaigns, db, inbox, lists, sender, sheets, tracking
 from outreach_wise.tracking import Progress
 
 HEADER = ["Email", "First Name", "Channel Name", "Email sent", "Status", "Replied"]
@@ -120,3 +120,52 @@ def test_earlier_and_later_dates_in_the_sheet_win():
         "first_contacted": "2026-10-01",
         "last_contacted": "2026-10-21",
     }
+
+
+@pytest.mark.parametrize(
+    ("fields", "status"),
+    [
+        ({"email_sent": "TRUE"}, "contacted"),
+        ({"status": "Contacted"}, "contacted"),
+        ({"status": "Clicked link"}, "contacted"),
+        ({"touches": "1"}, "contacted"),
+        ({"first_contacted": "22/10/2026"}, "contacted"),
+        ({"email_sent": "TRUE", "replied": "TRUE"}, "replied"),
+        ({"email_sent": "FALSE", "status": "Not contacted", "replied": "FALSE", "touches": "0"}, "new"),
+        ({"status": "VIP"}, "new"),
+    ],
+)
+def test_marks_in_the_sheet_make_a_lead_contacted(conn, fields, status):
+    lists.upsert(conn, [{"email": "a@leads.io", "fields": fields}])
+    assert conn.execute("SELECT status FROM leads").fetchone()[0] == status
+    campaign_id = campaigns.create(conn, "Test")
+    assert campaigns.enroll(conn, campaign_id) == (status == "new")
+
+
+def test_a_lead_marked_in_the_sheet_after_enrolling_is_not_emailed(conn, cfg, google, account, sheet):
+    campaign_id = make_campaign(conn, live=True, leads=1)
+    sheets.upsert_leads(conn, sheets.parse_rows([HEADER, [*ROW[:3], "TRUE", "Email sent", "FALSE"]])[0])
+    assert conn.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0] == 0
+    campaigns.go_live(conn, campaign_id)
+    assert sender.run_send_cycle(conn, cfg, google) == 0
+    assert google.sent == []
+
+
+def test_our_own_marks_do_not_end_the_follow_ups(conn, cfg, google, account, sheet):
+    make_campaign(conn, live=True, leads=1)
+    sender.run_send_cycle(conn, cfg, google)
+    # Crash between recording the send and updating the lead.
+    conn.execute("UPDATE leads SET status = 'new'")
+    conn.commit()
+    db.init_db(cfg.database_path)
+    assert conn.execute("SELECT status FROM leads").fetchone()[0] == "contacted"
+    assert conn.execute("SELECT status FROM enrollments").fetchone()[0] == "active"
+
+
+def test_a_contacted_lead_added_on_purpose_stays_through_a_sync(conn, cfg, google, account):
+    rows = sheets.parse_rows([HEADER, [*ROW[:3], "TRUE", "Email sent", "FALSE"]])[0]
+    sheets.upsert_leads(conn, rows)
+    campaign_id = campaigns.create(conn, "Again")
+    assert campaigns.enroll(conn, campaign_id, include_contacted=True, lead_ids=[1]) == 1
+    sheets.upsert_leads(conn, rows)
+    assert conn.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0] == 1

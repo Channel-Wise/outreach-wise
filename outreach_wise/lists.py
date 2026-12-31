@@ -210,7 +210,8 @@ def adopt_existing(conn: sqlite3.Connection) -> None:
 def upsert(conn: sqlite3.Connection, leads: list[dict], list_id: int | None = None) -> tuple[int, int]:
     """Insert new leads and merge new data into existing ones (new values win, other columns
     are kept, so a lead can carry columns from several sources). Tracking columns such as
-    "Email sent" keep what Outreach Wise did (tracking.py). Adds them all to `list_id`.
+    "Email sent" keep what Outreach Wise did, and a lead they mark as contacted is no longer new
+    (tracking.py). Adds them all to `list_id`.
     Returns (created, updated)."""
     existing = {row["email"]: row for row in conn.execute("SELECT id, email, fields FROM leads")}
     progress, columns = tracking.progress(conn), tracking.known_columns(conn)
@@ -235,6 +236,7 @@ def upsert(conn: sqlite3.Connection, leads: list[dict], list_id: int | None = No
                 (json.dumps(merged, ensure_ascii=False, sort_keys=True), stamp, row["id"]),
             )
             updated += 1
+    tracking.mark_from_sheet(conn)
     if list_id and leads:
         emails = [lead["email"] for lead in leads]
         ids = []
